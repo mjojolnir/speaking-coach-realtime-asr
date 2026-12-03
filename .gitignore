@@ -233,3 +233,6 @@ venv/
 *.flac
 models/
 .cache/
+
+# Data hasil latihan pribadi
+data/sessions.json
