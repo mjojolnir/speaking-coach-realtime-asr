@@ -44,18 +44,18 @@ def format_time(seconds: float) -> str:
 
 def render_metrics_html(summary: SessionSummary, target_s: int, is_recording: bool) -> str:
     if summary.wpm_status == "Ideal":
-        wpm_color = "#16a34a"
+        wpm_color = "#22c55e"
     elif summary.wpm_status in ("Too Slow", "Too Fast"):
-        wpm_color = "#d97706"
+        wpm_color = "#f59e0b"
     else:
-        wpm_color = "#6b7280"
+        wpm_color = "#9ca3af"
 
-    filler_color = "#dc2626" if summary.total_fillers >= 4 else ("#d97706" if summary.total_fillers > 0 else "#16a34a")
-    pause_color = "#dc2626" if summary.pause_count >= 3 else ("#d97706" if summary.pause_count > 0 else "#16a34a")
+    filler_color = "#ef4444" if summary.total_fillers >= 4 else ("#f59e0b" if summary.total_fillers > 0 else "#22c55e")
+    pause_color = "#ef4444" if summary.pause_count >= 3 else ("#f59e0b" if summary.pause_count > 0 else "#22c55e")
 
     status_badge = "🔴 RECORDING" if is_recording else "⚪ IDLE"
     time_warn = (
-        " — ⏰ Target tercapai, silakan klik Stop & Review"
+        " — Target tercapai, silakan klik Stop & Review"
         if (is_recording and summary.elapsed_seconds >= target_s)
         else ""
     )
@@ -70,26 +70,26 @@ def render_metrics_html(summary: SessionSummary, target_s: int, is_recording: bo
     )
 
     return f"""
-    <div style="font-family: system-ui, sans-serif;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:8px 12px; background:#f3f4f6; border-radius:8px; color:#111827;">
-        <strong>{status_badge} | {format_time(summary.elapsed_seconds)} / {format_time(target_s)}{time_warn}</strong>
-        <span style="font-size:0.9em; color:#4b5563;">Avg Latency: <strong>{summary.avg_latency_ms:.0f} ms</strong> | Words: <strong>{summary.total_words}</strong></span>
+    <div style="font-family: system-ui, -apple-system, sans-serif; color: var(--body-text-color);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px; padding:10px 14px; background:var(--background-fill-secondary); border:1px solid var(--border-color-primary); border-radius:10px;">
+        <span style="font-weight:700; color:var(--body-text-color);">{status_badge} | {format_time(summary.elapsed_seconds)} / {format_time(target_s)}{time_warn}</span>
+        <span style="font-size:0.9em; color:var(--body-text-color-subdued);">Avg Latency: <span style="font-weight:700; color:var(--body-text-color);">{summary.avg_latency_ms:.0f} ms</span> &nbsp;|&nbsp; Words: <span style="font-weight:700; color:var(--body-text-color);">{summary.total_words}</span></span>
       </div>
       <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:12px;">
-        <div style="padding:14px; border-radius:10px; border:1px solid #e5e7eb; background:#ffffff; text-align:center;">
-          <div style="font-size:0.85em; color:#6b7280;">Speaking Pace (WPM)</div>
-          <div style="font-size:2em; font-weight:700; color:{wpm_color};">{summary.wpm:.1f}</div>
-          <div style="font-size:0.85em; font-weight:600; color:{wpm_color};">{summary.wpm_status} (Target 120–150)</div>
+        <div style="padding:16px; border-radius:10px; border:1px solid var(--border-color-primary); background:var(--background-fill-secondary); text-align:center;">
+          <div style="font-size:0.85em; color:var(--body-text-color-subdued); margin-bottom:4px;">Speaking Pace (WPM)</div>
+          <div style="font-size:2.1em; font-weight:700; color:{wpm_color}; line-height:1.2;">{summary.wpm:.1f}</div>
+          <div style="font-size:0.85em; font-weight:600; color:{wpm_color}; margin-top:4px;">{summary.wpm_status} (Target 120–150)</div>
         </div>
-        <div style="padding:14px; border-radius:10px; border:1px solid #e5e7eb; background:#ffffff; text-align:center;">
-          <div style="font-size:0.85em; color:#6b7280;">Lexical Fillers</div>
-          <div style="font-size:2em; font-weight:700; color:{filler_color};">{summary.total_fillers}</div>
-          <div style="font-size:0.8em; color:#4b5563;">{html.escape(top_fillers)}</div>
+        <div style="padding:16px; border-radius:10px; border:1px solid var(--border-color-primary); background:var(--background-fill-secondary); text-align:center;">
+          <div style="font-size:0.85em; color:var(--body-text-color-subdued); margin-bottom:4px;">Lexical Fillers</div>
+          <div style="font-size:2.1em; font-weight:700; color:{filler_color}; line-height:1.2;">{summary.total_fillers}</div>
+          <div style="font-size:0.85em; color:var(--body-text-color-subdued); margin-top:4px;">{html.escape(top_fillers)}</div>
         </div>
-        <div style="padding:14px; border-radius:10px; border:1px solid #e5e7eb; background:#ffffff; text-align:center;">
-          <div style="font-size:0.85em; color:#6b7280;">Long Pauses (≥1.5s)</div>
-          <div style="font-size:2em; font-weight:700; color:{pause_color};">{summary.pause_count}</div>
-          <div style="font-size:0.8em; color:#4b5563;">Hesitation Counter</div>
+        <div style="padding:16px; border-radius:10px; border:1px solid var(--border-color-primary); background:var(--background-fill-secondary); text-align:center;">
+          <div style="font-size:0.85em; color:var(--body-text-color-subdued); margin-bottom:4px;">Long Pauses (≥1.5s)</div>
+          <div style="font-size:2.1em; font-weight:700; color:{pause_color}; line-height:1.2;">{summary.pause_count}</div>
+          <div style="font-size:0.85em; color:var(--body-text-color-subdued); margin-top:4px;">Hesitation Counter</div>
         </div>
       </div>
     </div>
@@ -98,12 +98,12 @@ def render_metrics_html(summary: SessionSummary, target_s: int, is_recording: bo
 
 def render_transcript_html(transcript: str) -> str:
     if not transcript.strip():
-        body = '<span style="color:#9ca3af;">Transkrip real-time akan muncul di sini saat kamu mulai berbicara...</span>'
+        body = '<span style="color:var(--body-text-color-subdued);">Transkrip real-time akan muncul di sini saat kamu mulai berbicara...</span>'
     else:
         safe_text = html.escape(transcript)
         body = highlight_fillers_html(safe_text)
     return f"""
-    <div style="min-height:180px; max-height:320px; overflow-y:auto; padding:14px; border-radius:10px; border:1px solid #e5e7eb; background:#ffffff; color:#111827; font-size:1.05em; line-height:1.65;">
+    <div style="min-height:160px; max-height:300px; overflow-y:auto; padding:16px; border-radius:10px; border:1px solid var(--border-color-primary); background:var(--background-fill-secondary); color:var(--body-text-color); font-size:1.05em; line-height:1.7;">
       {body}
     </div>
     """
@@ -111,21 +111,26 @@ def render_transcript_html(transcript: str) -> str:
 
 def render_feedback_html(feedback_items: list[dict]) -> str:
     if not feedback_items:
-        return '<div style="color:#6b7280; padding:12px;">Selesaikan sesi bicara lalu klik <strong>Stop & Review</strong> untuk melihat diagnosis & saran perbaikan.</div>'
+        return (
+            '<div style="color:var(--body-text-color-subdued); padding:14px; border-radius:10px; '
+            'border:1px dashed var(--border-color-primary); background:var(--background-fill-secondary);">'
+            'Selesaikan sesi bicara lalu klik <span style="font-weight:700; color:var(--body-text-color);">Stop & Review</span> '
+            'untuk melihat diagnosis & saran perbaikan.</div>'
+        )
 
     color_map = {
-        "good": ("#16a34a", "#f0fdf4"),
-        "warning": ("#d97706", "#fffbeb"),
-        "alert": ("#dc2626", "#fef2f2"),
+        "good": ("#22c55e", "rgba(34, 197, 94, 0.12)"),
+        "warning": ("#f59e0b", "rgba(245, 158, 11, 0.12)"),
+        "alert": ("#ef4444", "rgba(239, 68, 68, 0.12)"),
     }
     cards = []
     for item in feedback_items:
-        border_c, bg_c = color_map.get(item["level"], ("#6b7280", "#f9fafb"))
+        border_c, bg_c = color_map.get(item["level"], ("#9ca3af", "rgba(156, 163, 175, 0.12)"))
         cards.append(
             f"""
-            <div style="padding:12px 14px; margin-bottom:10px; border-left:5px solid {border_c}; background:{bg_c}; border-radius:6px; color:#111827;">
-              <div style="font-weight:700; margin-bottom:4px;">{html.escape(item['category'])}</div>
-              <div style="font-size:0.95em; line-height:1.5;">{html.escape(item['message'])}</div>
+            <div style="padding:14px 16px; margin-bottom:10px; border-left:4px solid {border_c}; background:{bg_c}; border-radius:8px;">
+              <div style="font-weight:700; color:{border_c}; margin-bottom:4px; font-size:0.95em;">{html.escape(item['category'])}</div>
+              <div style="font-size:0.95em; line-height:1.55; color:var(--body-text-color);">{html.escape(item['message'])}</div>
             </div>
             """
         )
