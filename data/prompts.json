@@ -1,0 +1,25 @@
+{
+  "IELTS Speaking Part 2": [
+    "Describe a challenging project you worked on and how you overcame obstacles.",
+    "Describe a skill you learned recently that has been useful in your daily life.",
+    "Describe a time when you had to make an important decision under pressure.",
+    "Describe a piece of technology you find very helpful for studying or working.",
+    "Describe a person who has inspired you to improve yourself."
+  ],
+
+  "LPDP Scholarship Interview": [
+    "Tell us about yourself and why you are applying for this scholarship.",
+    "What specific problem in Indonesia do you want to solve after graduating?",
+    "Describe a leadership experience where you had to manage a conflict in your team.",
+    "Why did you choose your target university and program, and how does it align with your career plan?",
+    "Tell us about your biggest failure and what concrete lesson you took from it."
+  ],
+
+  "English Job Interview": [
+    "Walk me through your background and what makes you a strong fit for this role.",
+    "Tell me about a time you disagreed with a teammate or manager. How did you handle it?",
+    "Describe a technical or analytical problem you solved from scratch.",
+    "How do you prioritize tasks when dealing with multiple tight deadlines?",
+    "Where do you see yourself growing professionally in the next three years?"
+  ]
+}
