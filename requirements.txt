@@ -4,3 +4,5 @@ numpy
 torch
 torchaudio
 gradio
+jiwer
+nvidia-cublas-cu12; sys_platform == "linux"

@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Local Real-Time English Speaking Coach — Handover &amp; Codebase Guide (ID × EN)</title>
+<style>
+  :root {
+    --background: #0f1117;
+    --foreground: #e6edf3;
+    --muted: #1b202b;
+    --muted-foreground: #9aa4b2;
+    --card: #161b22;
+    --secondary: #1e2430;
+    --secondary-foreground: #d0d7de;
+    --border: #2d3544;
+    --ring: #58a6ff;
+    --primary: #3b82f6;
+    --primary-foreground: #ffffff;
+    --accent: #60a5fa;
+    --accent-surface: rgba(59, 130, 246, 0.14);
+    --destructive: #ef4444;
+    --destructive-surface: rgba(239, 68, 68, 0.14);
+    --warning: #f59e0b;
+    --warning-surface: rgba(245, 158, 11, 0.14);
+    --success: #22c55e;
+    --info: #38bdf8;
+    --code-background: #0b0e14;
+    --radius: 10px;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  html[data-theme="light"] {
+    --background: #f6f8fa;
+    --foreground: #1f2328;
+    --muted: #eaeef2;
+    --muted-foreground: #57606a;
+    --card: #ffffff;
+    --secondary: #f3f4f6;
+    --secondary-foreground: #24292f;
+    --border: #d0d7de;
+    --ring: #2563eb;
+    --primary: #2563eb;
+    --primary-foreground: #ffffff;
+    --accent: #1d4ed8;
+    --accent-surface: rgba(37, 99, 235, 0.10);
+    --destructive: #dc2626;
+    --destructive-surface: rgba(220, 38, 38, 0.10);
+    --warning: #d97706;
+    --warning-surface: rgba(217, 119, 6, 0.12);
+    --success: #16a34a;
+    --info: #0284c7;
+    --code-background: #f0f3f6;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 14px;
+    line-height: 1.6;
+    padding: 24px 16px 48px;
+  }
+  .shell {
+    max-width: 1040px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .top-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 16px 18px;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .top-title { font-size: 18px; font-weight: 700; color: var(--foreground); }
+  .top-sub { font-size: 12.5px; color: var(--muted-foreground); margin-top: 3px; }
+  .badge-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--secondary); color: var(--secondary-foreground);
+  }
+  .pill.good { border-color: var(--success); color: var(--success); }
+  .pill.warn { border-color: var(--warning); color: var(--warning); background: var(--warning-surface); }
+  .pill.info { border-color: var(--info); color: var(--info); }
+  .theme-btn {
+    cursor: pointer; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--secondary); color: var(--foreground);
+  }
+  .theme-btn:hover { border-color: var(--ring); }
+
+  .tabs {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    border-bottom: 1px solid var(--border); padding-bottom: 10px;
+  }
+  .tab-btn {
+    cursor: pointer; border: 1px solid var(--border); background: var(--secondary);
+    color: var(--muted-foreground); padding: 8px 14px; border-radius: var(--radius);
+    font-size: 13px; font-weight: 600; transition: all 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--foreground); border-color: var(--ring); }
+  .tab-btn.active {
+    background: var(--primary); color: var(--primary-foreground); border-color: var(--primary);
+  }
+
+  .panel { display: none; flex-direction: column; gap: 14px; }
+  .panel.active { display: flex; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px;
+  }
+  .card-title {
+    font-size: 15px; font-weight: 700; margin-bottom: 8px; color: var(--foreground);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .bilingual-tag {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 5px;
+    background: var(--accent-surface); color: var(--accent); border: 1px solid var(--border);
+  }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 720px) {
+    .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+  }
+
+  .stat-box {
+    background: var(--secondary); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 13px;
+  }
+  .stat-val { font-size: 18px; font-weight: 700; color: var(--primary); font-family: var(--font-mono); }
+  .stat-lbl { font-size: 12px; color: var(--muted-foreground); margin-top: 3px; }
+
+  .flow-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 8px; }
+  .flow-node {
+    flex: 1 1 130px; background: var(--secondary); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px; cursor: pointer; transition: border-color 0.15s;
+  }
+  .flow-node:hover, .flow-node.selected { border-color: var(--primary); background: var(--accent-surface); }
+  .flow-step { font-size: 10.5px; font-weight: 700; color: var(--primary); text-transform: uppercase; letter-spacing: 0.04em; }
+  .flow-name { font-size: 12.5px; font-weight: 700; margin: 2px 0; }
+  .flow-desc { font-size: 11.5px; color: var(--muted-foreground); }
+
+  code, pre {
+    font-family: var(--font-mono);
+    background: var(--code-background); border-radius: 5px;
+  }
+  code { padding: 1px 5px; font-size: 12px; }
+  pre {
+    padding: 12px; font-size: 12px; overflow-x: auto;
+    border: 1px solid var(--border); line-height: 1.5; margin-top: 10px;
+  }
+
+  .file-list { display: flex; flex-direction: column; gap: 7px; }
+  .file-btn {
+    text-align: left; cursor: pointer; padding: 9px 12px;
+    border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--secondary); color: var(--foreground);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12.5px;
+  }
+  .file-btn:hover { border-color: var(--ring); }
+  .file-btn.selected { border-color: var(--primary); background: var(--accent-surface); }
+  .file-path { font-family: var(--font-mono); font-weight: 600; font-size: 12px; }
+
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  .sim-btn {
+    cursor: pointer; padding: 7px 12px; border-radius: var(--radius);
+    border: 1px solid var(--border); background: var(--secondary);
+    color: var(--foreground); font-size: 12px; font-weight: 600;
+  }
+  .sim-btn:hover { border-color: var(--primary); }
+  .sim-btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+
+  .buffer-vis {
+    display: flex; gap: 4px; flex-wrap: wrap; min-height: 38px; max-height: 105px; overflow-y: auto;
+    padding: 8px; background: var(--code-background); border: 1px solid var(--border);
+    border-radius: var(--radius); align-items: center;
+  }
+  .blk {
+    padding: 2px 6px; border-radius: 4px; font-size: 11px; font-family: var(--font-mono);
+    font-weight: 600;
+  }
+  .blk.pre { background: var(--info); color: #09131c; opacity: 0.9; }
+  .blk.voice { background: var(--success); color: #062110; }
+  .blk.sil { background: var(--warning); color: #241700; }
+
+  .slider-row { display: grid; grid-template-columns: 145px 1fr 56px; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 12.5px; }
+  input[type="range"] { width: 100%; accent-color: var(--primary); }
+
+  .fb-card {
+    padding: 11px 13px; border-radius: var(--radius); border-left: 4px solid var(--border);
+    background: var(--secondary); margin-bottom: 9px;
+  }
+  .fb-card.good { border-left-color: var(--success); }
+  .fb-card.warning { border-left-color: var(--warning); background: var(--warning-surface); }
+  .fb-card.alert { border-left-color: var(--destructive); background: var(--destructive-surface); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--muted-foreground); font-weight: 600; }
+
+  .hl-mark { background: var(--warning-surface); color: var(--warning); padding: 0 4px; border-radius: 3px; font-weight: 700; border: 1px solid var(--warning); }
+  .muted { color: var(--muted-foreground); }
+  .list-tight { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="top-bar">
+    <div>
+      <div class="top-title">🎙️ Local Real-Time English Speaking Coach <span class="muted" style="font-weight:500;font-size:13px;">(speaking-coach-realtime-asr)</span></div>
+      <div class="top-sub">100% Offline ASR Fluency Coach · <code>faster-whisper small.en</code> (CUDA float16) + Gradio · Guide in <strong>ID × EN</strong></div>
+    </div>
+    <div class="badge-row">
+      <span class="pill good">🟢 MVP Core Complete</span>
+      <span class="pill warn">🟡 Freeze: Dec 8</span>
+      <span class="pill info">Zero Cloud APIs</span>
+      <button class="theme-btn" id="themeToggle" onclick="toggleTheme()">☀️ Light Mode</button>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" onclick="showTab('overview', this)">1. Overview &amp; Handover</button>
+    <button class="tab-btn" onclick="showTab('structure', this)">2. Codebase Structure</button>
+    <button class="tab-btn" onclick="showTab('pipeline', this)">3. ASR Pipeline &amp; Simulator</button>
+    <button class="tab-btn" onclick="showTab('metrics', this)">4. Fluency &amp; Feedback Lab</button>
+    <button class="tab-btn" onclick="showTab('usage', this)">5. How to Use &amp; Guardrails</button>
+    <button class="tab-btn" onclick="showTab('changelog', this)">6. Changelog (Dec 4)</button>
+  </div>
+
+  <!-- TAB 1: OVERVIEW & HANDOVER -->
+  <div id="tab-overview" class="panel active">
+    <div class="card">
+      <div class="card-title">
+        <span>Apa Ini? / What Is This Project?</span>
+        <span class="bilingual-tag">ID × EN Summary</span>
+      </div>
+      <p>
+        Proyek Speech Recognition ini adalah <strong>Local Real-Time English Speaking Coach</strong>—alat latihan kelancaran berbahasa Inggris yang berjalan <strong>100% offline di mesin lokal</strong> (zero cloud APIs). Dirancang untuk persiapan <strong>IELTS Speaking Part 2</strong>, <strong>LPDP Scholarship Interview</strong>, dan <strong>English Job Interview</strong>.
+      </p>
+      <p style="margin-top:8px; font-size:13px;" class="muted">
+        <em>How it works:</em> Captures live mic audio in 100 ms blocks (<code>16 kHz</code> mono), runs pause-aware chunking + <code>faster-whisper</code> (<code>small.en</code>, CUDA <code>float16</code>), highlights lexical fillers in real time, tracks WPM &amp; long pauses (&ge;1.5s), and generates rule-based feedback locally in Gradio (<code>http://127.0.0.1:7860</code>).
+      </p>
+    </div>
+
+    <div class="grid-4">
+      <div class="stat-box">
+        <div class="stat-val">146–470 ms</div>
+        <div class="stat-lbl">Verified Latency (RTX 3050)<br><span class="muted">Latensi transkripsi per chunk</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">120–150</div>
+        <div class="stat-lbl">Ideal Speaking Pace (WPM)<br><span class="muted">Target kecepatan bicara</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">7 Fillers</div>
+        <div class="stat-lbl">Exact-Word Regex<br><span class="muted">Bebas false-positive kata umum</span></div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">15 Prompts</div>
+        <div class="stat-lbl">3 Practice Modes<br><span class="muted">IELTS, LPDP, Job Interview</span></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span>Sprint &amp; Handover Status (Dec 4, 2026)</span><span class="bilingual-tag">docs/handover_agent_context.md</span></div>
+        <table>
+          <tr><th>Phase</th><th>Timeline</th><th>Scope &amp; Status</th></tr>
+          <tr><td><strong>Fase 1</strong></td><td>Done 🟢</td><td>Repo setup, CUDA benchmark, PoC hard-cut 2s (<code>poc/stream.py</code>), 1-Pager overview</td></tr>
+          <tr><td><strong>Fase 2</strong></td><td>Dec 3–8 🟡</td><td>Core ASR ✅, Analyzer ✅, Feedback ✅, Gradio UI ✅. Scripts &amp; Docs Ready: <code>QA-01</code> (automated stress test ✅), <code>EXP-01</code> (<code>eval_wer.py</code> + recorder ✅), <code>UX-01</code> (protocol + form ✅), <code>DOC-01</code> (Ch. 1–3, deck, log, README ✅). Sisa: live mic QA &amp; rekam 3 <code>.wav</code> → <strong>Code Freeze <code>v1.0-mvp</code></strong></td></tr>
+          <tr><td><strong>Fase 3</strong></td><td>Dec 9–13</td><td>Run <code>eval_wer.py</code> benchmarks (<code>base.en</code> vs <code>small.en</code>, hard-cut vs pause-aware) + User Testing (5–6 testers Dec 10–12)</td></tr>
+          <tr><td><strong>Fase 4</strong></td><td>Dec 14–17</td><td>Technical Report Ch. 1–8, AI Usage Log, Slide Deck, 1–2 min local backup demo video</td></tr>
+          <tr><td><strong>D-Day</strong></td><td>Dec 18–19</td><td>Project Submission (Dec 18) · Presentation &amp; Live Local Demo (Dec 19)</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>In-Scope vs Out-of-Scope</span><span class="bilingual-tag">Sprint Guard</span></div>
+        <ul class="list-tight">
+          <li>🟢 <strong>Ready for User Execution:</strong> Live 2–3 min mic QA check + tag <code>v1.0-mvp</code>, record 3 <code>.wav</code> files via <code>experiments/record_samples.py</code> &amp; run <code>experiments/eval_wer.py</code>, lalu review Ch. 1–3 draft.</li>
+          <li>⚪ <strong>Do NOT Build:</strong> Cloud APIs (OpenAI, Deepgram) or local LLM grammar correction.</li>
+          <li>⚪ <strong>No Acoustic Fillers ("um", "uh"):</strong> Whisper normalizes them out; hesitation is intentionally measured via <strong>VAD Long Pauses (&ge;1.5s)</strong>.</li>
+          <li>⚪ <strong>Feature Freeze:</strong> No new UI/app features after Dec 8 Code Freeze.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: CODEBASE STRUCTURE -->
+  <div id="tab-structure" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span>Repository Map</span><span class="bilingual-tag">Klik file untuk detail</span></div>
+        <div class="file-list" id="fileList"></div>
+      </div>
+
+      <div class="card" id="fileDetailCard">
+        <div class="card-title"><span id="fdTitle">Select a file</span><span class="bilingual-tag" id="fdStatus">Status</span></div>
+        <p id="fdDesc" style="font-size:13px;"></p>
+        <div style="margin-top:10px;">
+          <strong style="font-size:12.5px;">Key Symbols &amp; Implementation Notes:</strong>
+          <ul class="list-tight" id="fdSymbols" style="margin-top:6px;"></ul>
+        </div>
+        <pre id="fdSnippet"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: PIPELINE & SIMULATOR -->
+  <div id="tab-pipeline" class="panel">
+    <div class="card">
+      <div class="card-title"><span>End-to-End Real-Time Architecture</span><span class="bilingual-tag">Klik node untuk detail</span></div>
+      <div class="flow-row" id="flowNodes"></div>
+      <div id="flowDetail" style="margin-top:12px; padding:11px 13px; border-radius:var(--radius); background:var(--secondary); border:1px solid var(--border); font-size:12.5px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span>Interactive Pause-Aware Chunking Simulator (<code>src/asr_engine.py</code>)</span>
+        <span class="bilingual-tag">Try It!</span>
+      </div>
+      <p class="muted" style="font-size:12.5px;">
+        Berbeda dengan PoC lama (<code>poc/stream.py</code>) yang memotong paksa tiap 2s, <code>RealtimeASREngine</code> memakai <strong>RMS threshold (0.012)</strong>, <strong>0.3s pre-roll</strong>, <strong>0.6s silence trigger</strong>, dan <strong>6.0s max cap + overlap dedup</strong>.
+      </p>
+      <div class="btn-row">
+        <button class="sim-btn primary" onclick="simStep('voice', 5)">🗣️ Speak 0.5s (5 blocks)</button>
+        <button class="sim-btn" onclick="simStep('silence', 3)">💨 Breath 0.3s (&lt;0.6s)</button>
+        <button class="sim-btn" onclick="simStep('silence', 6)">⏸️ Pause 0.6s (Flush!)</button>
+        <button class="sim-btn" onclick="simStep('silence', 16)">😶 Hesitation 1.6s (&ge;1.5s)</button>
+        <button class="sim-btn" onclick="simStep('longspeech', 60)">🔥 6.0s Non-stop (Max Cap)</button>
+        <button class="sim-btn" onclick="simReset()">↺ Reset</button>
+      </div>
+
+      <div class="grid-3" style="margin-top:8px;">
+        <div class="stat-box">
+          <div class="stat-val" id="simState">IDLE</div>
+          <div class="stat-lbl">Engine State (<code>in_speech</code>)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="simPauses">0</div>
+          <div class="stat-lbl">Long Pauses Logged (<code>&ge;1.5s</code>)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="simFlushes">0</div>
+          <div class="stat-lbl">Chunks Sent to Whisper</div>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <div style="font-size:12px; font-weight:600; margin-bottom:4px;"><code>speech_buffer</code> &amp; <code>pre_roll</code> (1 block = 100 ms):</div>
+        <div class="buffer-vis" id="simBuffer"></div>
+        <div id="simLog" style="margin-top:8px; font-size:12.5px; color:var(--muted-foreground);"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 4: FLUENCY & FEEDBACK LAB -->
+  <div id="tab-metrics" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title"><span>Feedback Threshold Simulator (<code>src/feedback.py</code>)</span><span class="bilingual-tag">Interactive</span></div>
+        <p class="muted" style="font-size:12.5px; margin-bottom:10px;">
+          Geser parameter untuk melihat bagaimana <code>generate_feedback()</code> menilai sesi berdasarkan rule lokal:
+        </p>
+        <div class="slider-row">
+          <label>Speaking Pace (WPM)</label>
+          <input type="range" id="slWpm" min="70" max="200" value="134" oninput="updateLab()" />
+          <strong id="valWpm">134</strong>
+        </div>
+        <div class="slider-row">
+          <label>Lexical Fillers</label>
+          <input type="range" id="slFillers" min="0" max="10" value="2" oninput="updateLab()" />
+          <strong id="valFillers">2</strong>
+        </div>
+        <div class="slider-row">
+          <label>Duration (sec)</label>
+          <input type="range" id="slDur" min="30" max="180" value="120" step="15" oninput="updateLab()" />
+          <strong id="valDur">120s</strong>
+        </div>
+        <div class="slider-row">
+          <label>Long Pauses (&ge;1.5s)</label>
+          <input type="range" id="slPause" min="0" max="6" value="1" oninput="updateLab()" />
+          <strong id="valPause">1</strong>
+        </div>
+
+        <div style="margin-top:10px; padding:11px; background:var(--secondary); border:1px solid var(--border); border-radius:var(--radius); font-size:12.5px;">
+          <strong>Live Highlight Preview (<code>highlight_fillers_html</code>):</strong>
+          <div style="margin-top:6px; line-height:1.7;">
+            "Hello, my name is Jonathan and I am <span class="hl-mark">actually</span> a CS student. <span class="hl-mark">Basically</span>, I want to build impactful AI solutions, <span class="hl-mark">you know</span>, <span class="hl-mark">sort of</span> tools that help students."
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Generated Diagnostic Cards</span><span class="bilingual-tag">Rule-Based Output</span></div>
+        <div id="labOutput"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 5: HOW TO USE & GUARDRAILS -->
+  <div id="tab-usage" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-title">
+          <span>How to Run &amp; Practice Workflow</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button class="sim-btn primary" id="osLinuxBtn" onclick="setRunOS('linux')">🐧 Linux</button>
+            <button class="sim-btn" id="osWinBtn" onclick="setRunOS('win')">🪟 Windows</button>
+          </div>
+        </div>
+        <pre id="runCommands"></pre>
+        <ol class="list-tight" style="margin-top:10px;">
+          <li><strong>Setup Sesi:</strong> Pilih <em>Mode Latihan</em> (IELTS / LPDP / Job Interview), <em>Durasi Target</em> (60–180s), <em>Input Mikrofon</em>, dan <em>Prompt</em> (atau Custom Prompt).</li>
+          <li><strong>Start Practice:</strong> Klik <code>▶️ Start Practice</code>. <code>gr.Timer(0.5)</code> mem-polling metrik &amp; transkrip tiap 500 ms.</li>
+          <li><strong>Stop &amp; Review:</strong> Klik <code>⏹️ Stop &amp; Review</code>. Engine mem-flush sisa buffer, generate feedback + progress diff, dan menyimpan ke <code>data/sessions.json</code>.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>6 Hard Guardrails (<code>handover_agent_context.md</code>)</span><span class="bilingual-tag">Do NOT Cross</span></div>
+        <ul class="list-tight">
+          <li><strong>1. 100% Offline:</strong> Zero cloud APIs (OpenAI/Deepgram). Semua ASR, analisis, dan feedback berjalan lokal.</li>
+          <li><strong>2. <code>import torch</code> before <code>faster_whisper</code>:</strong> Wajib di Windows (<code>src/asr_engine.py</code>) agar DLL CUDA (<code>cublas64_12.dll</code>) terbaca.</li>
+          <li><strong>3. No Ambiguous Fillers:</strong> Jangan tambah kata seperti <code>like</code>, <code>so</code>, <code>well</code>, <code>right</code> ke <code>LEXICAL_FILLERS</code> (high false positives).</li>
+          <li><strong>4. Dark/Light Mode CSS Vars:</strong> Gunakan variabel CSS Gradio (<code>var(--background-fill-secondary)</code>, dll.), jangan hardcode background terang.</li>
+          <li><strong>5. Keep <code>data/sessions.json</code> Gitignored:</strong> Log latihan pribadi tidak boleh masuk repo.</li>
+          <li><strong>6. Protect Dec 8 Code Freeze:</strong> Jangan refactor modul inti yang sudah jalan kecuali fixing bug kritis dari <code>QA-01</code> / user testing.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 6: CHANGELOG -->
+  <div id="tab-changelog" class="panel">
+    <div class="card">
+      <div class="card-title">
+        <span>Update Changelog (Timestamped Activity Log)</span>
+        <span class="bilingual-tag">ID × EN · Directory &amp; Changes</span>
+      </div>
+      <p class="muted" style="font-size:12.5px; margin-bottom:10px;">
+        Catatan lengkap perubahan codebase, skrip QA/eksperimen, dan dokumentasi beserta waktu (WIB) serta lokasi direktori/file masing-masing.
+      </p>
+      <div id="changelogList"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+function toggleTheme() {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  document.getElementById('themeToggle').textContent = next === 'dark' ? '☀️ Light Mode' : '🌙 Dark Mode';
+}
+
+function showTab(id, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  btn.classList.add('active');
+}
+
+const files = [
+  {
+    path: 'app.py',
+    status: '🟢 Working (328 lines)',
+    desc: 'Entry point Gradio dashboard (127.0.0.1:7860) & CoachController. Mengatur lifecycle Start/Poll/Stop secara thread-safe dengan threading.Lock() dan gr.Timer(0.5).',
+    symbols: [
+      'CoachController.start() — init FluencyAnalyzer & start RealtimeASREngine',
+      'CoachController.poll() — dipanggil tiap 0.5s untuk update UI metrik & transkrip',
+      'CoachController.stop() — stop mic, finalize summary, generate feedback, save_session()',
+      'render_metrics_html(), render_transcript_html(), render_feedback_html() — dark-mode safe HTML'
+    ],
+    snippet: `timer = gr.Timer(value=0.5, active=False)\nstart_btn.click(fn=controller.start, inputs=[mode_dd, prompt_dd, custom_prompt_tb, duration_dd, mic_dd], ...)\ntimer.tick(fn=controller.poll, outputs=[metrics_html, transcript_html])`
+  },
+  {
+    path: 'src/asr_engine.py',
+    status: '🟢 Working (253 lines)',
+    desc: 'Core real-time speech engine berbasis faster-whisper (small.en, CUDA float16) dengan pause-aware RMS/VAD chunking, pre-roll buffer, max-chunk cap, dan overlap deduplication.',
+    symbols: [
+      'import torch sebelum faster_whisper (Windows cublas64_12.dll fix)',
+      'RealtimeASREngine — SAMPLE_RATE=16000, BLOCK_DURATION=0.1s, rms_threshold=0.012',
+      '_process_loop() — pre_roll (0.3s), silence_trigger (0.6s), long_pause (1.5s), max_chunk (6.0s)',
+      '_deduplicate_overlap() — cek 1–3 kata overlap di batas forced chunk flush',
+      'list_input_devices() — enumerasi mikrofon untuk dropdown UI'
+    ],
+    snippet: `segments, _ = self.model.transcribe(\n    audio, language="en", beam_size=1,\n    vad_filter=True, vad_parameters=dict(min_silence_duration_ms=400),\n    condition_on_previous_text=False\n)`
+  },
+  {
+    path: 'src/analyzer.py',
+    status: '🟢 Working (161 lines)',
+    desc: 'Menghitung metrik fluency secara real-time: WPM (dengan floor 3 detik awal), deteksi 7 lexical fillers via word-boundary regex, penghitung jeda panjang, dan HTML highlighter.',
+    symbols: [
+      'LEXICAL_FILLERS — ["actually", "basically", "literally", "you know", "i mean", "sort of", "kind of"]',
+      'FluencyAnalyzer.add_transcript() & add_pause() — agregasi per event',
+      'FluencyAnalyzer._classify_wpm() — <120 Too Slow, 120–150 Ideal, >150 Too Fast',
+      'highlight_fillers_html() — bungkus filler dengan <mark> kuning-oranye',
+      'SessionSummary.to_dict() — format serialisasi untuk sessions.json'
+    ],
+    snippet: `# Hindari lonjakan WPM ekstrem pada 3 detik pertama\nminutes = max(elapsed / 60.0, 3.0 / 60.0) if self.total_words > 0 else 1.0\nwpm = (self.total_words / minutes) if self.total_words > 0 else 0.0`
+  },
+  {
+    path: 'src/feedback.py',
+    status: '🟢 Working (159 lines)',
+    desc: 'Generator saran diagnostik berbasis rule/threshold (100% lokal, tanpa LLM) dan pembaca/penulis riwayat sesi ke data/sessions.json.',
+    symbols: [
+      'generate_feedback(summary, previous_session) — minimal 3 kartu diagnosis (+1 progress diff)',
+      'Evaluasi Pacing (WPM), Lexical Fillers, Pause & Hesitation (rekomendasi kerangka PREP)',
+      'load_sessions(), save_session(), get_last_session() — JSON persistence'
+    ],
+    snippet: `items.append({\n  "category": "Progress vs Sesi Sebelumnya",\n  "level": "good" if (diff_fillers <= 0 and diff_pauses <= 0) else "warning",\n  "message": f"WPM: {prev_wpm} -> {wpm} ({diff_wpm:+.1f}) | Fillers: ..."\n})`
+  },
+  {
+    path: 'data/prompts.json',
+    status: '🟢 Working (25 lines)',
+    desc: 'Bank pertanyaan latihan berisi 15 prompt terkurasi yang terbagi ke dalam 3 mode utama (masing-masing 5 prompt).',
+    symbols: [
+      'IELTS Speaking Part 2 (5 prompts)',
+      'LPDP Scholarship Interview (5 prompts)',
+      'English Job Interview (5 prompts)'
+    ],
+    snippet: `{\n  "IELTS Speaking Part 2": ["Describe a challenging project..."],\n  "LPDP Scholarship Interview": ["Tell us about yourself..."],\n  "English Job Interview": ["Walk me through your background..."]\n}`
+  },
+  {
+    path: 'poc/stream.py',
+    status: '🟢 Archived PoC (96 lines)',
+    desc: 'Prototipe Phase 1 menggunakan hard-cut fixed chunking tiap 2.0 detik (CHUNK_SECONDS=2.0). Disimpan sebagai baseline perbandingan eksperimen Phase 3.',
+    symbols: [
+      'Hard-cut 2.0s buffer slice (tanpa pre-roll, tanpa pause detection, tanpa overlap dedup)',
+      'CLI --model base.en / small.en & --chunk'
+    ],
+    snippet: `if len(buffer) >= frames_per_chunk:\n    chunk_audio = buffer[:frames_per_chunk].flatten()\n    buffer = buffer[frames_per_chunk:]`
+  },
+  {
+    path: 'experiments/ (QA-01 & EXP-01)',
+    status: '🟢 Scripts Ready & Verified',
+    desc: 'Berisi automated stress test suite (qa_stress_test.py), reference scripts (scripts.json), mic recorder helper (record_samples.py), dan offline WER/latency evaluator (eval_wer.py) berbasis jiwer.',
+    symbols: [
+      'experiments/qa_stress_test.py — unit checks + 3x stress test + CUDA smoke test (PASS)',
+      'experiments/scripts.json — 3 naskah uji (baseline, fast, noisy)',
+      'experiments/record_samples.py — CLI rekam 16 kHz mono .wav ke experiments/samples/',
+      'experiments/eval_wer.py — Raw/Norm WER, CER, latency, RTF (base.en vs small.en × hard-cut vs pause-aware)'
+    ],
+    snippet: `# Jalankan QA-01 & EXP-01:\npython experiments/qa_stress_test.py\npython experiments/record_samples.py --sample all\npython experiments/eval_wer.py`
+  },
+  {
+    path: 'docs/ & README.md',
+    status: '🟢 Updated (Dec 4)',
+    desc: 'Dokumentasi lengkap Fase 2: handover context, interactive HTML guide, protokol user testing + Google Form, draft Technical Report Bab 1–3, outline slide deck, AI Usage Log, dan README.md.',
+    symbols: [
+      'docs/handover_agent_context.md & docs/handover.html',
+      'docs/user_testing_protocol.md — protokol Dec 10–12 & kuesioner Likert',
+      'docs/technical_report_draft.md — Bab 1–3 + kerangka Bab 4–8',
+      'docs/slide_deck_outline.md & docs/ai_usage_log.md'
+    ],
+    snippet: `# Root & docs:\n# README.md, docs/technical_report_draft.md,\n# docs/user_testing_protocol.md, docs/slide_deck_outline.md`
+  }
+];
+
+function renderFiles() {
+  const list = document.getElementById('fileList');
+  list.innerHTML = files.map((f, i) => `
+    <button class="file-btn ${i===0?'selected':''}" onclick="selectFile(${i}, this)">
+      <span class="file-path">${f.path}</span>
+      <span class="muted" style="font-size:11px;">${f.status}</span>
+    </button>
+  `).join('');
+  selectFile(0, list.children[0]);
+}
+
+function selectFile(idx, btn) {
+  document.querySelectorAll('.file-btn').forEach(b => b.classList.remove('selected'));
+  if (btn) btn.classList.add('selected');
+  const f = files[idx];
+  document.getElementById('fdTitle').textContent = f.path;
+  document.getElementById('fdStatus').textContent = f.status;
+  document.getElementById('fdDesc').textContent = f.desc;
+  document.getElementById('fdSymbols').innerHTML = f.symbols.map(s => `<li>${s}</li>`).join('');
+  document.getElementById('fdSnippet').textContent = f.snippet;
+}
+
+const flows = [
+  { step: 'Step 1 · Audio In', name: 'sounddevice Stream', desc: '16 kHz mono, 100 ms blocks', detail: '<code>sd.InputStream</code> menangkap blok audio <code>float32</code> berukuran 1600 sampel (100 ms) dan memasukkannya ke <code>queue.Queue</code> non-blocking via <code>_audio_callback</code>.' },
+  { step: 'Step 2 · Chunking', name: 'RMS + Pre-Roll VAD', desc: '0.3s pre-roll, 0.6s trigger, 6s cap', detail: '<code>_process_loop</code> menghitung RMS tiap blok. Saat hening, 0.3s terakhir disimpan di <code>deque(maxlen=3)</code> agar suku kata pertama tidak terpotong. Hening &ge;1.5s memicu <code>PauseEvent</code>.' },
+  { step: 'Step 3 · ASR + Dedup', name: 'faster-whisper CUDA', desc: 'small.en float16 + overlap strip', detail: '<code>_transcribe_chunk</code> menjalankan <code>WhisperModel.transcribe(..., beam_size=1, vad_filter=True)</code> lalu <code>_deduplicate_overlap</code> menghapus 1–3 kata duplikat saat chunk kena batas paksa 6.0s.' },
+  { step: 'Step 4 · Analyze', name: 'FluencyAnalyzer', desc: 'WPM, 7 fillers, long pauses', detail: '<code>CoachController</code> meneruskan <code>TranscriptEvent</code> &amp; <code>PauseEvent</code> di balik <code>threading.Lock()</code>. <code>gr.Timer(0.5)</code> me-render ulang metric cards &amp; highlight kuning.' },
+  { step: 'Step 5 · Review', name: 'Feedback + Log', desc: 'Rule diagnosis & sessions.json', detail: 'Saat <strong>Stop &amp; Review</strong> diklik, <code>generate_feedback()</code> membuat kartu diagnosis (Pacing, Fillers, Pause + Progress diff) lalu menyimpan sesi ke <code>data/sessions.json</code>.' }
+];
+
+function renderFlows() {
+  const row = document.getElementById('flowNodes');
+  row.innerHTML = flows.map((n, i) => `
+    <div class="flow-node ${i===0?'selected':''}" onclick="selectFlow(${i}, this)">
+      <div class="flow-step">${n.step}</div>
+      <div class="flow-name">${n.name}</div>
+      <div class="flow-desc">${n.desc}</div>
+    </div>
+  `).join('');
+  selectFlow(0, row.children[0]);
+}
+
+function selectFlow(idx, el) {
+  document.querySelectorAll('.flow-node').forEach(n => n.classList.remove('selected'));
+  if (el) el.classList.add('selected');
+  document.getElementById('flowDetail').innerHTML = `<strong>${flows[idx].name}:</strong> ${flows[idx].detail}`;
+}
+
+let sim = { inSpeech: false, hasStarted: false, preRoll: [], buf: [], silenceBlocks: 0, pauses: 0, flushes: 0, msg: 'Ready. Click a button above to feed 100 ms audio blocks.' };
+
+function simStep(kind, count) {
+  if (kind === 'longspeech') {
+    sim.inSpeech = true; sim.hasStarted = true; sim.silenceBlocks = 0;
+    sim.buf = [];
+    for (let i = 0; i < 60; i++) sim.buf.push('voice');
+    sim.flushes++;
+    sim.buf = ['pre', 'pre', 'pre'];
+    sim.msg = '🔥 Hit max_chunk_s (6.0s / 60 blocks)! Forced flush to Whisper, kept last 0.3s (3 blocks) as overlap, and _deduplicate_overlap() strips repeated boundary words.';
+    renderSim();
+    return;
+  }
+  for (let i = 0; i < count; i++) {
+    if (kind === 'voice') {
+      if (!sim.inSpeech) {
+        if (sim.hasStarted && sim.silenceBlocks >= 15) {
+          sim.pauses++;
+          sim.msg = `⏸️ Resumed speaking after ${(sim.silenceBlocks*0.1).toFixed(1)}s silence → PauseEvent logged! Prepended ${sim.preRoll.length} pre-roll blocks.`;
+        } else {
+          sim.msg = `🗣️ Speech started! Prepended ${sim.preRoll.length} pre-roll block(s) (0.3s) so first syllable is preserved.`;
+        }
+        sim.buf.push(...sim.preRoll);
+        sim.inSpeech = true;
+        sim.hasStarted = true;
+      } else {
+        sim.msg = `🗣️ Added voiced block (${sim.buf.length + 1}/60 blocks in speech_buffer).`;
+      }
+      sim.buf.push('voice');
+      sim.silenceBlocks = 0;
+      if (sim.buf.length >= 60) {
+        sim.flushes++;
+        sim.buf = ['pre', 'pre', 'pre'];
+        sim.msg = '🔥 speech_buffer reached 60 blocks (6.0s) → Forced flush + kept 0.3s overlap.';
+      }
+    } else {
+      sim.preRoll.push('pre');
+      if (sim.preRoll.length > 3) sim.preRoll.shift();
+      if (sim.inSpeech) {
+        sim.buf.push('sil');
+        sim.silenceBlocks++;
+        if (sim.silenceBlocks >= 6) {
+          sim.flushes++;
+          sim.buf = [];
+          sim.inSpeech = false;
+          sim.msg = '✅ 0.6s trailing silence reached (silence_trigger_blocks=6) → Natural pause flush to Whisper! Now tracking long-pause timer.';
+        } else {
+          sim.msg = `💨 Brief silence (${(sim.silenceBlocks*0.1).toFixed(1)}s < 0.6s trigger) — kept inside current phrase.`;
+        }
+      } else if (sim.hasStarted) {
+        sim.silenceBlocks++;
+        sim.msg = sim.silenceBlocks >= 15
+          ? `😶 Continuous silence ${(sim.silenceBlocks*0.1).toFixed(1)}s (>= 1.5s long_pause_s). PauseEvent fires as soon as user speaks again!`
+          : `😶 Inter-utterance silence ${(sim.silenceBlocks*0.1).toFixed(1)}s (waiting for 1.5s threshold).`;
+      }
+    }
+  }
+  renderSim();
+}
+
+function simReset() {
+  sim = { inSpeech: false, hasStarted: false, preRoll: [], buf: [], silenceBlocks: 0, pauses: 0, flushes: 0, msg: 'Reset. Click a button above to feed 100 ms audio blocks.' };
+  renderSim();
+}
+
+function renderSim() {
+  document.getElementById('simState').textContent = sim.inSpeech ? 'IN_SPEECH' : (sim.hasStarted ? 'SILENCE' : 'IDLE');
+  document.getElementById('simPauses').textContent = sim.pauses;
+  document.getElementById('simFlushes').textContent = sim.flushes;
+  const vis = document.getElementById('simBuffer');
+  if (sim.buf.length === 0) {
+    vis.innerHTML = `<span class="muted" style="font-size:12px;">speech_buffer empty (pre_roll holds ${sim.preRoll.length}/3 blocks)</span>`;
+  } else {
+    vis.innerHTML = sim.buf.map(t => `<span class="blk ${t}">${t==='pre'?'0.1s pre':(t==='voice'?'0.1s vox':'0.1s sil')}</span>`).join('');
+  }
+  document.getElementById('simLog').textContent = sim.msg;
+}
+
+function updateLab() {
+  const wpm = Number(document.getElementById('slWpm').value);
+  const fillers = Number(document.getElementById('slFillers').value);
+  const dur = Number(document.getElementById('slDur').value);
+  const pauses = Number(document.getElementById('slPause').value);
+
+  document.getElementById('valWpm').textContent = wpm;
+  document.getElementById('valFillers').textContent = fillers;
+  document.getElementById('valDur').textContent = dur + 's';
+  document.getElementById('valPause').textContent = pauses;
+
+  const fpm = fillers / (dur / 60);
+  const cards = [];
+
+  if (wpm < 120) {
+    cards.push({ lvl: 'warning', cat: 'Pacing (WPM)', msg: `Kecepatan bicaramu ${wpm} WPM (Too Slow; target ideal 120–150 WPM). Kurangi jeda antar-frasa dan latih transisi kalimat.` });
+  } else if (wpm <= 150) {
+    cards.push({ lvl: 'good', cat: 'Pacing (WPM)', msg: `Kecepatan bicaramu ${wpm} WPM masuk zona Ideal (120–150 WPM). Pertahankan tempo ini agar artikulasi tetap jelas.` });
+  } else {
+    cards.push({ lvl: 'warning', cat: 'Pacing (WPM)', msg: `Kecepatan bicaramu ${wpm} WPM (Too Fast; target ideal 120–150 WPM). Beri jeda singkat 0,5 detik di akhir kalimat.` });
+  }
+
+  if (fillers === 0) {
+    cards.push({ lvl: 'good', cat: 'Lexical Fillers', msg: `Tidak terdeteksi lexical fillers (0x). Pilihan diksimu sudah bersih.` });
+  } else if (fpm > 2.0 || fillers >= 4) {
+    cards.push({ lvl: 'alert', cat: 'Lexical Fillers', msg: `Terdeteksi ${fillers} lexical fillers (${fpm.toFixed(1)}/menit). Ganti kebiasaan ini dengan jeda hening 0,5s atau transisi 'in addition' / 'for instance'.` });
+  } else {
+    cards.push({ lvl: 'warning', cat: 'Lexical Fillers', msg: `Terdeteksi ${fillers} lexical fillers (${fpm.toFixed(1)}/menit). Masih ringan, hindari pengulangan kata berturut-turut.` });
+  }
+
+  if (pauses === 0) {
+    cards.push({ lvl: 'good', cat: 'Pause & Hesitation', msg: `Alur bicaramu lancar tanpa jeda panjang (>=1,5 detik).` });
+  } else if (pauses <= 2) {
+    cards.push({ lvl: 'warning', cat: 'Pause & Hesitation', msg: `Ada ${pauses} jeda panjang (>=1,5 detik). Wajar untuk berpikir, usahakan tetap di bawah 1,5 detik.` });
+  } else {
+    cards.push({ lvl: 'alert', cat: 'Pause & Hesitation', msg: `Tercatat ${pauses} jeda panjang. Gunakan kerangka PREP (Point – Reason – Example – Point) agar tidak kehabisan ide.` });
+  }
+
+  document.getElementById('labOutput').innerHTML = cards.map(c => `
+    <div class="fb-card ${c.lvl}">
+      <div style="font-weight:700; font-size:12.5px; margin-bottom:3px;">${c.cat} · <span style="text-transform:uppercase;">${c.lvl}</span></div>
+      <div style="font-size:13px;">${c.msg}</div>
+    </div>
+  `).join('');
+}
+
+const runCommandsByOS = {
+  linux: `# 0. First-time setup: create venv & ensure PortAudio is installed (Ubuntu/Debian)
+# sudo apt install -y libportaudio2
+python3 -m venv .venv
+
+# 1. Pull latest & activate venv (Linux / macOS)
+git pull origin main
+source .venv/bin/activate
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Launch Gradio Dashboard (http://127.0.0.1:7860)
+python app.py
+
+# 4. Run QA-01 stress test & EXP-01 benchmark
+python experiments/qa_stress_test.py
+python experiments/record_samples.py --sample all
+python experiments/eval_wer.py
+
+# 5. Optional: standalone terminal ASR / archived Phase 1 PoC
+python -m src.asr_engine
+python poc/stream.py --model small.en`,
+  win: `# 0. First-time setup (if .venv does not exist yet)
+python -m venv .venv
+
+# 1. Pull latest & activate venv (Git Bash on Windows)
+git pull origin main
+source .venv/Scripts/activate
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Launch Gradio Dashboard (http://127.0.0.1:7860)
+python app.py
+
+# 4. Run QA-01 stress test & EXP-01 benchmark
+python experiments/qa_stress_test.py
+python experiments/record_samples.py --sample all
+python experiments/eval_wer.py
+
+# 5. Optional: standalone terminal ASR / archived Phase 1 PoC
+python -m src.asr_engine
+python poc/stream.py --model small.en`
+};
+
+function setRunOS(os) {
+  document.getElementById('runCommands').textContent = runCommandsByOS[os];
+  document.getElementById('osLinuxBtn').classList.toggle('primary', os === 'linux');
+  document.getElementById('osWinBtn').classList.toggle('primary', os === 'win');
+}
+
+const changelogEntries = [
+  {
+    timestamp: '2026-12-05 10:55 WIB',
+    title: 'Linux CUDA Fix (libcublas.so.12) & QA Regression Hardening',
+    items: [
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/requirements.txt', change: '[MODIFY] Menambahkan nvidia-cublas-cu12; sys_platform == "linux" agar ctranslate2/faster-whisper menemukan libcublas.so.12 di Linux saat PyTorch menggunakan CUDA 13 (torch 2.15.0+cu132).' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/experiments/qa_stress_test.py', change: '[MODIFY] Menambahkan uji eksekusi langsung model.transcribe(..., vad_filter=False) di test_cuda_asr_smoke() agar CUDA encoder/decoder ikut tervalidasi (tidak dilewati Silero VAD).' },
+      { dir: 'Runtime (http://127.0.0.1:7860)', change: '[RUN] Relaunch app.py setelah fix libcublas.so.12.' }
+    ]
+  },
+  {
+    timestamp: '2026-12-04 10:19 WIB',
+    title: 'Fase 2 Execution: QA-01, EXP-01, UX-01, DOC-01 & Deadlock Fix',
+    items: [
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/app.py', change: '[MODIFY] Memperbaiki potensi deadlock di CoachController.start() dengan melepas self.lock sebelum memanggil self.engine.stop().' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/requirements.txt', change: '[MODIFY] Menambahkan jiwer (terinstall jiwer==4.0.0 di .venv) untuk evaluasi WER/CER.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/experiments/qa_stress_test.py', change: '[NEW] Automated QA-01 suite: unit checks, overlap dedup, 3x stress simulation + concurrent polling, dan live CUDA small.en smoke test (5/5 PASS).' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/experiments/scripts.json', change: '[NEW] 3 naskah referensi terstruktur untuk sample baseline, fast, dan noisy.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/experiments/record_samples.py', change: '[NEW] Helper CLI untuk merekam suara asli 16 kHz mono .wav ke experiments/samples/ dengan cek RMS.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/experiments/eval_wer.py', change: '[NEW] Evaluator offline base.en vs small.en × hard_cut_2s vs pause_aware (Raw/Norm WER, CER, Avg/Max Latency, RTF, Filler detection) + --self-test PASS.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/docs/user_testing_protocol.md', change: '[NEW] Protokol User Testing (Dec 10–12, 5–6 tester) + template pertanyaan Google Form (Likert 1–5 & open questions).' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/docs/technical_report_draft.md', change: '[NEW] Draft Technical Report Bab 1–3 lengkap + kerangka Bab 4–8 siap isi hasil Fase 3.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/docs/slide_deck_outline.md', change: '[NEW] Kerangka 11 slide Canva + skrip Live Local Demo 1–2 menit untuk presentasi Dec 19.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/docs/ai_usage_log.md', change: '[NEW] AI Usage Log sesuai konvensi proyek.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/README.md', change: '[MODIFY] Dilengkapi dengan overview fitur, struktur repo, panduan Linux/Windows, serta perintah QA-01 & EXP-01.' },
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/docs/handover_agent_context.md', change: '[MODIFY] Sinkronisasi status Fase 2, tabel lokasi file, dan perintah Linux.' },
+      { dir: '/home/kndeh/Documents/Codes/obsidian/data-data-otak/01-projects/speech-recog-finpro.md', change: '[MODIFY] Sinkronisasi catatan proyek & hasil verifikasi ke vault Obsidian.' }
+    ]
+  },
+  {
+    timestamp: '2026-12-04 09:50–10:06 WIB',
+    title: 'Interactive Handover HTML, Linux Gradio Launch & Obsidian Sync',
+    items: [
+      { dir: '/media/kndeh/New Volume/CODING/Projects/Speech-Recog-FinPro/docs/handover.html', change: '[NEW] Interactive bilingual ID × EN HTML guide (overview, file map, ASR chunking simulator, feedback lab, Linux/Windows CLI switcher, dan changelog ini).' },
+      { dir: '/home/kndeh/Documents/Codes/obsidian/data-data-otak/01-projects/speech-recog-finpro.md', change: '[NEW] Catatan proyek di vault Obsidian data-data-otak + update Main Terminal/Vault Index.md.' },
+      { dir: 'Runtime (http://127.0.0.1:7860)', change: '[RUN] Menjalankan app.py di Ubuntu Linux (.venv Python 3.13.7 + RTX 4050 CUDA); small.en selesai diunduh (~483.5 MB) dan cached lokal.' }
+    ]
+  }
+];
+
+function renderChangelog() {
+  const el = document.getElementById('changelogList');
+  el.innerHTML = changelogEntries.map(group => `
+    <div style="margin-bottom:14px; padding:12px 14px; background:var(--secondary); border:1px solid var(--border); border-radius:var(--radius);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+        <strong style="font-size:13.5px; color:var(--foreground);">${group.title}</strong>
+        <span class="pill info">🕒 ${group.timestamp}</span>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:7px;">
+        ${group.items.map(it => `
+          <div style="padding:8px 10px; background:var(--card); border:1px solid var(--border); border-radius:6px;">
+            <div style="font-size:12.5px; color:var(--foreground);">${it.change}</div>
+            <div style="margin-top:3px; font-size:11.5px;" class="muted">📁 Directory / File: <code>${it.dir}</code></div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+renderFiles();
+renderFlows();
+renderSim();
+updateLab();
+setRunOS('linux');
+renderChangelog();
+</script>
+</body>
+</html>

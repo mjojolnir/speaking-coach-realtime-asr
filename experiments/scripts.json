@@ -1,0 +1,17 @@
+{
+  "baseline": {
+    "label": "Baseline (Normal Pace 125-140 WPM, Quiet Room)",
+    "instructions": "Speak naturally at a steady IELTS/interview pace in a quiet room.",
+    "reference_text": "Hello, my name is Jonathan and I am actually applying for this graduate scholarship because I want to build practical AI tools for education. Basically, many students struggle to practice speaking English consistently because private tutoring is expensive. In addition, practicing alone often lacks structured feedback on pacing and hesitation. Therefore, I designed an offline speaking coach that runs locally without cloud dependencies, so learners can train confidently every day."
+  },
+  "fast": {
+    "label": "Fast (>160 WPM, Long Continuous Utterance)",
+    "instructions": "Speak rapidly without long pauses so the utterance tests the 6.0s max chunk cap and overlap deduplication.",
+    "reference_text": "When our team faced a sudden deadline shift two days before the regional demo, I immediately reorganized the backlog into critical core features and postponed all nonessential interface polish so we could protect stability. Honestly, coordinating three engineers across different time zones was challenging, you know, because every bug fix affected the integration pipeline. However, by running short fifteen minute syncs every morning and automating our verification scripts, we shipped a clean release ahead of schedule and demonstrated measurable latency improvements."
+  },
+  "noisy": {
+    "label": "Noisy (Normal Pace with Fan / Cafe Ambient Noise)",
+    "instructions": "Speak at normal pace with steady background noise (fan, AC, or cafe ambiance) to stress-test RMS/VAD filtering.",
+    "reference_text": "In my previous internship, I worked on a real-time audio processing module where background noise frequently degraded transcription quality. At first, our fixed energy threshold kept triggering false segments whenever an air conditioner turned on, which kind of inflated the latency metrics. Eventually, I realized we needed stricter silence validation and pre-roll buffering to avoid clipping initial syllables. That experience taught me to measure both accuracy and robustness under realistic noisy environments."
+  }
+}
