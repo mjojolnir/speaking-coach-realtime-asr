@@ -294,6 +294,41 @@ button.stop {
   color: var(--sc-green);
 }
 
+.sc-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--sc-line);
+  background: var(--sc-surface);
+  color: var(--sc-ink);
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.sc-theme-toggle:hover {
+  background: var(--sc-amber-soft);
+  color: var(--sc-amber-ink);
+  border-color: var(--sc-amber);
+}
+
+.sc-theme-toggle .sc-icon-sun {
+  display: none;
+}
+
+:root.dark .sc-theme-toggle .sc-icon-sun,
+:root .dark .sc-theme-toggle .sc-icon-sun {
+  display: inline-block;
+}
+
+:root.dark .sc-theme-toggle .sc-icon-moon,
+:root .dark .sc-theme-toggle .sc-icon-moon {
+  display: none;
+}
+
 .sc-dot {
   width: 7px;
   height: 7px;
@@ -332,27 +367,93 @@ button.stop {
   color: var(--sc-muted);
 }
 
+/* Practice Options Inset inside Session Setup */
+.sc-options-card {
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--sc-line) !important;
+  background: var(--sc-raised) !important;
+  gap: 6px !important;
+}
+
+.sc-options-title {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--sc-muted);
+}
+
+.sc-options-row {
+  gap: 8px !important;
+}
+
+.sc-option-check label {
+  display: flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  cursor: pointer;
+}
+
+.sc-option-check label > span {
+  margin-bottom: 0 !important;
+  font-size: 0.82rem !important;
+  font-weight: 600 !important;
+  color: var(--sc-ink) !important;
+}
+
+.sc-option-check .info {
+  font-size: 0.74rem !important;
+  color: var(--sc-muted) !important;
+  margin-top: 2px !important;
+}
+
 /* Active Prompt Cue Card */
 .sc-cue-card {
-  padding: 16px 20px;
+  padding: 18px 22px;
   border-radius: 16px;
   border: 1px solid var(--sc-line);
   border-left: 4px solid var(--sc-blue);
   background: var(--sc-raised);
   box-shadow: var(--sc-card-shadow);
-  transition: border-color 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, padding 0.2s ease;
 }
 
 .sc-cue-card.is-recording {
   border-left-color: var(--sc-brand);
+  box-shadow: 0 2px 12px rgba(216, 41, 27, 0.08);
+}
+
+.sc-cue-card.is-focus {
+  padding: 22px 24px;
+}
+
+.sc-cue-card.is-time-warn {
+  border-color: var(--sc-amber);
+  border-left-color: var(--sc-amber);
+  box-shadow: 0 0 0 2px var(--sc-amber-soft);
+}
+
+.sc-cue-card.is-time-done {
+  border-color: var(--sc-danger);
+  border-left-color: var(--sc-danger);
+  box-shadow: 0 0 0 2px var(--sc-danger-soft);
 }
 
 .sc-cue-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.sc-cue-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .sc-mode-badge {
@@ -366,20 +467,61 @@ button.stop {
   color: var(--sc-amber-ink);
 }
 
+.sc-focus-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--sc-surface);
+  border: 1px solid var(--sc-line);
+  color: var(--sc-blue);
+}
+
 .sc-cue-tag {
   font-size: 0.74rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--sc-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.sc-cue-tag-live {
+  color: var(--sc-brand-deep);
+  background: var(--sc-brand-soft);
+}
+
+.sc-cue-tag-warn {
+  color: var(--sc-amber-ink);
+  background: var(--sc-amber-soft);
+}
+
+.sc-cue-tag-done {
+  color: var(--sc-danger);
+  background: var(--sc-danger-soft);
 }
 
 .sc-cue-text {
-  font-size: 1.08rem;
+  font-size: 1.16rem;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.48;
   color: var(--sc-ink);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  transition: font-size 0.2s ease;
+}
+
+.sc-cue-card.is-recording .sc-cue-text {
+  font-size: 1.28rem;
+  line-height: 1.44;
+}
+
+.sc-cue-card.is-focus .sc-cue-text {
+  font-size: 1.34rem;
+  line-height: 1.42;
 }
 
 /* Status & Duration Progress */
@@ -390,6 +532,73 @@ button.stop {
   background: var(--sc-raised);
   box-shadow: var(--sc-card-shadow);
   margin-bottom: 12px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sc-status-shell.is-time-warn {
+  border-color: var(--sc-amber);
+  box-shadow: 0 0 0 2px var(--sc-amber-soft);
+}
+
+.sc-status-shell.is-time-done {
+  border-color: var(--sc-danger);
+  box-shadow: 0 0 0 2px var(--sc-danger-soft);
+}
+
+/* Live Mic-Level Meter */
+.sc-mic-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sc-line);
+  background: var(--sc-surface);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--sc-muted);
+}
+
+.sc-mic-meter.is-active {
+  background: var(--sc-green-soft);
+  border-color: var(--sc-green);
+  color: var(--sc-green);
+}
+
+.sc-mic-meter.is-clip {
+  background: var(--sc-amber-soft);
+  border-color: var(--sc-amber);
+  color: var(--sc-amber-ink);
+}
+
+.sc-mic-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.sc-mic-bar {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--sc-line);
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.sc-mic-meter.is-quiet .sc-mic-bar.is-on {
+  background: var(--sc-muted);
+}
+
+.sc-mic-meter.is-active .sc-mic-bar.is-on {
+  background: var(--sc-green);
+}
+
+.sc-mic-meter.is-clip .sc-mic-bar.is-on {
+  background: var(--sc-amber);
+}
+
+.sc-mic-label {
+  line-height: 1;
 }
 
 .sc-status-top {
@@ -447,6 +656,15 @@ button.stop {
   font-size: 1.04rem;
   font-weight: 700;
   color: var(--sc-ink);
+  transition: color 0.2s ease;
+}
+
+.sc-timer-readout.is-warn {
+  color: var(--sc-amber-ink);
+}
+
+.sc-timer-readout.is-done {
+  color: var(--sc-danger);
 }
 
 .sc-timer-target {
@@ -455,12 +673,54 @@ button.stop {
 }
 
 .sc-target-alert {
-  font-size: 0.80rem;
-  font-weight: 600;
+  font-size: 0.78rem;
+  font-weight: 700;
   color: var(--sc-amber-ink);
   background: var(--sc-amber-soft);
   padding: 3px 10px;
   border-radius: 999px;
+}
+
+.sc-target-alert.is-done {
+  color: var(--sc-danger);
+  background: var(--sc-danger-soft);
+}
+
+.sc-focus-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--sc-blue);
+  background: var(--sc-surface);
+  border: 1px solid var(--sc-line);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.sc-focus-shield {
+  padding: 26px 22px;
+  border-radius: 16px;
+  border: 1px dashed var(--sc-line);
+  background: var(--sc-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sc-focus-shield-title {
+  font-size: 1.0rem;
+  font-weight: 700;
+  color: var(--sc-ink);
+}
+
+.sc-focus-shield-sub {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--sc-muted);
+}
+
+.sc-transcript-box.is-focus-box {
+  border-style: dashed;
+  background: var(--sc-surface);
 }
 
 .sc-status-right {

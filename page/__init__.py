@@ -104,7 +104,16 @@ def build_app(controller: Optional[CoachController] = None) -> gr.Blocks:
 
         setup.start_btn.click(
             ctrl.start,
-            [setup.mode_dd, setup.prompt_dd, setup.custom_prompt_tb, setup.duration_dd, setup.mic_dd],
+            [
+                setup.mode_dd,
+                setup.prompt_dd,
+                setup.custom_prompt_tb,
+                setup.duration_dd,
+                setup.mic_dd,
+                setup.focus_mode_cb,
+                setup.auto_stop_cb,
+                setup.timer_chime_cb,
+            ],
             [
                 monitor.metrics_html,
                 transcript.transcript_html,
@@ -120,28 +129,33 @@ def build_app(controller: Optional[CoachController] = None) -> gr.Blocks:
                 setup.stop_btn,
             ],
         )
-        timer.tick(ctrl.poll, outputs=[monitor.metrics_html, transcript.transcript_html, transcript.raw_transcript_tb])
-        setup.stop_btn.click(
-            ctrl.stop,
-            outputs=[
-                monitor.metrics_html,
-                transcript.transcript_html,
-                feedback.feedback_html,
-                history.history_df,
-                monitor.prompt_card_html,
-                transcript.raw_transcript_tb,
-                transcript.copy_btn,
-                transcript.export_md_btn,
-                transcript.export_txt_btn,
-                history.empty_state_group,
-                history.content_group,
-                history.overview_html,
-                history.inspector_html,
-                timer,
-                setup.start_btn,
-                setup.stop_btn,
-            ],
-        )
+
+        stop_and_poll_outputs = [
+            monitor.metrics_html,
+            transcript.transcript_html,
+            feedback.feedback_html,
+            history.history_df,
+            monitor.prompt_card_html,
+            transcript.raw_transcript_tb,
+            transcript.copy_btn,
+            transcript.export_md_btn,
+            transcript.export_txt_btn,
+            history.empty_state_group,
+            history.content_group,
+            history.overview_html,
+            history.inspector_html,
+            timer,
+            setup.start_btn,
+            setup.stop_btn,
+        ]
+        timer.tick(ctrl.poll, outputs=stop_and_poll_outputs)
+        setup.stop_btn.click(ctrl.stop, outputs=stop_and_poll_outputs)
+
+        option_inputs = [setup.focus_mode_cb, setup.auto_stop_cb, setup.timer_chime_cb]
+        option_outputs = [monitor.metrics_html, transcript.transcript_html, monitor.prompt_card_html]
+        setup.focus_mode_cb.change(ctrl.update_options, option_inputs, option_outputs)
+        setup.auto_stop_cb.change(ctrl.update_options, option_inputs, option_outputs)
+        setup.timer_chime_cb.change(ctrl.update_options, option_inputs, option_outputs)
 
         transcript.copy_btn.click(
             fn=None,

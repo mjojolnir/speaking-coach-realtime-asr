@@ -74,6 +74,16 @@ class RealtimeASREngine:
         self._stream: Optional[sd.InputStream] = None
         self._worker_thread: Optional[threading.Thread] = None
         self._last_words: list[str] = []
+        self._latest_rms: float = 0.0
+
+    @property
+    def current_rms(self) -> float:
+        """Read-only latest audio block RMS energy for live mic-level display."""
+        return self._latest_rms
+
+    def get_current_rms(self) -> float:
+        """Return the latest audio block RMS energy (read-only)."""
+        return self._latest_rms
 
     def _audio_callback(self, indata, frames, time_info, status):
         if status:
@@ -152,6 +162,7 @@ class RealtimeASREngine:
                 continue
 
             rms = float(np.sqrt(np.mean(block ** 2)))
+            self._latest_rms = rms
             is_voiced = rms >= self.rms_threshold
 
             if is_voiced:
@@ -203,6 +214,7 @@ class RealtimeASREngine:
     ):
         self._stop_event.clear()
         self._last_words = []
+        self._latest_rms = 0.0
         while not self._audio_queue.empty():
             self._audio_queue.get_nowait()
 
@@ -231,6 +243,7 @@ class RealtimeASREngine:
         if self._worker_thread is not None:
             self._worker_thread.join(timeout=3.0)
             self._worker_thread = None
+        self._latest_rms = 0.0
 
 
 if __name__ == "__main__":

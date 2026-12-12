@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import math
 import tempfile
 import time
 from dataclasses import dataclass
@@ -13,31 +14,135 @@ import gradio as gr
 
 from src.analyzer import SessionSummary, highlight_fillers_html
 
+TIMER_WARN_SECONDS = 15.0
+
 
 def format_time(seconds: float) -> str:
     total = max(0, int(seconds))
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
-def render_prompt_card_html(mode: str, prompt: str, is_recording: bool = False) -> str:
+def _compute_timer_cue(elapsed_s: float, target_s: int, is_recording: bool) -> tuple[str, float]:
+    safe_target = max(1, int(target_s))
+    remaining_s = float(safe_target) - float(elapsed_s)
+    if not is_recording:
+        return "idle", max(0.0, remaining_s)
+    if remaining_s <= 0.0:
+        return "done", 0.0
+    if remaining_s <= TIMER_WARN_SECONDS and safe_target >= 20:
+        return "warn", remaining_s
+    return "normal", remaining_s
+
+
+def _render_mic_meter_html(rms: float, threshold: float, is_recording: bool) -> str:
+    safe_rms = max(0.0, float(rms or 0.0))
+    safe_thresh = max(1e-4, float(threshold or 0.012))
+
+    if not is_recording:
+        active_bars = 0
+        tone = "idle"
+        label = "Mic Ready"
+    elif safe_rms >= 0.20:
+        active_bars = 5
+        tone = "clip"
+        label = "Loud"
+    elif safe_rms >= safe_thresh:
+        span = max(safe_thresh, 0.10 - safe_thresh)
+        ratio = min(1.0, (safe_rms - safe_thresh) / span)
+        active_bars = 2 + min(3, int(round((ratio**0.65) * 3)))
+        tone = "active"
+        label = "Voice"
+    elif safe_rms >= safe_thresh * 0.40:
+        active_bars = 1
+        tone = "quiet"
+        label = "Listening"
+    else:
+        active_bars = 0
+        tone = "quiet"
+        label = "Listening"
+
+    heights = (36, 54, 72, 86, 100)
+    bars_html = "".join(
+        f'<span class="sc-mic-bar{" is-on" if idx < active_bars else ""}" style="height:{h}%;"></span>'
+        for idx, h in enumerate(heights)
+    )
+    return (
+        f'<span class="sc-mic-meter is-{tone}" '
+        f'title="Mic RMS: {safe_rms:.4f} (threshold {safe_thresh:.3f})" '
+        f'aria-label="Microphone level: {label}">'
+        f'<span class="sc-mic-bars" aria-hidden="true">{bars_html}</span>'
+        f'<span class="sc-mic-label sc-mono">{label}</span>'
+        f"</span>"
+    )
+
+
+def render_prompt_card_html(
+    mode: str,
+    prompt: str,
+    is_recording: bool = False,
+    elapsed_s: float = 0.0,
+    target_s: int = 120,
+    focus_mode: bool = False,
+) -> str:
     safe_mode = html.escape(mode or "Practice Mode")
     safe_prompt = html.escape(
         prompt.strip() if prompt and prompt.strip() else "Pilih pertanyaan latihan atau tulis Custom Prompt di panel kiri."
     )
-    cls = " is-recording" if is_recording else ""
-    state = "LIVE CUE CARD" if is_recording else "ACTIVE PROMPT"
+    cue_state, remaining_s = _compute_timer_cue(elapsed_s, target_s, is_recording)
+
+    card_classes = ["sc-cue-card"]
+    if is_recording:
+        card_classes.append("is-recording")
+        if focus_mode:
+            card_classes.append("is-focus")
+        if cue_state == "warn":
+            card_classes.append("is-time-warn")
+        elif cue_state == "done":
+            card_classes.append("is-time-done")
+
+    focus_chip = (
+        '<span class="sc-focus-chip">EXAM FOCUS</span>'
+        if (is_recording and focus_mode)
+        else ""
+    )
+
+    if not is_recording:
+        tag_cls = "sc-cue-tag sc-mono"
+        state_label = "ACTIVE PROMPT"
+    elif cue_state == "done":
+        tag_cls = "sc-cue-tag sc-cue-tag-done sc-mono"
+        state_label = "TIME'S UP &middot; STOP &amp; REVIEW"
+    elif cue_state == "warn":
+        tag_cls = "sc-cue-tag sc-cue-tag-warn sc-mono"
+        state_label = f"FINAL {int(math.ceil(remaining_s))}s"
+    else:
+        tag_cls = "sc-cue-tag sc-cue-tag-live sc-mono"
+        state_label = f"LIVE CUE &middot; {format_time(remaining_s)} LEFT"
+
     return f"""
-    <div class="sc-cue-card{cls}">
+    <div class="{' '.join(card_classes)}">
       <div class="sc-cue-meta">
-        <span class="sc-mode-badge">{safe_mode}</span>
-        <span class="sc-cue-tag sc-mono">{state}</span>
+        <div class="sc-cue-badges">
+          <span class="sc-mode-badge">{safe_mode}</span>
+          {focus_chip}
+        </div>
+        <span class="{tag_cls}">{state_label}</span>
       </div>
       <div class="sc-cue-text">{safe_prompt}</div>
     </div>
     """
 
 
-def render_metrics_html(summary: SessionSummary, target_s: int, is_recording: bool) -> str:
+def render_metrics_html(
+    summary: SessionSummary,
+    target_s: int,
+    is_recording: bool,
+    mic_rms: float = 0.0,
+    rms_threshold: float = 0.012,
+    focus_mode: bool = False,
+    timer_chime: bool = True,
+    session_seq: int = 0,
+) -> str:
     if summary.wpm_status == "Ideal":
         wpm_color, wpm_bg = "var(--sc-green)", "var(--sc-green-soft)"
     elif summary.wpm_status in ("Too Slow", "Too Fast"):
@@ -64,54 +169,129 @@ def render_metrics_html(summary: SessionSummary, target_s: int, is_recording: bo
         if is_recording
         else '<span class="sc-rec-badge idle"><span class="sc-dot"></span>IDLE</span>'
     )
+    mic_meter_html = _render_mic_meter_html(mic_rms, rms_threshold, is_recording)
 
     safe_target = max(1, int(target_s))
     progress_pct = min(100.0, (summary.elapsed_seconds / safe_target) * 100.0)
-    target_reached = summary.elapsed_seconds >= safe_target
+    cue_state, remaining_s = _compute_timer_cue(summary.elapsed_seconds, safe_target, is_recording)
 
-    if target_reached and is_recording:
+    shell_classes = ["sc-status-shell"]
+    timer_cls = "sc-timer-readout sc-mono"
+    if cue_state == "done":
+        shell_classes.append("is-time-done")
+        timer_cls += " is-done"
+        progress_color = "var(--sc-danger)"
+        target_badge = '<span class="sc-target-alert is-done">Target tercapai &mdash; klik Stop &amp; Review</span>'
+    elif cue_state == "warn":
+        shell_classes.append("is-time-warn")
+        timer_cls += " is-warn"
         progress_color = "var(--sc-amber)"
-        target_badge = '<span class="sc-target-alert">Target tercapai &mdash; klik Stop &amp; Review</span>'
+        target_badge = f'<span class="sc-target-alert is-warn">Sisa {int(math.ceil(remaining_s))}d lagi</span>'
     else:
         progress_color = "var(--sc-brand)" if is_recording else "var(--sc-green)"
         target_badge = ""
 
-    marker_html = ""
-    if summary.total_words > 0:
-        marker_pct = max(2.0, min(98.0, (summary.wpm / 200.0) * 100.0))
-        marker_color = "var(--sc-green)" if summary.wpm_status == "Ideal" else "var(--sc-amber)"
-        marker_html = f'<div class="sc-gauge-marker" style="left:{marker_pct:.1f}%; background:{marker_color};"></div>'
-
-    if summary.filler_counts:
-        top_items = sorted(summary.filler_counts.items(), key=lambda x: x[1], reverse=True)[:4]
-        filler_detail_html = (
-            '<div class="sc-filler-pills">'
-            + "".join(f'<span class="sc-filler-tag sc-mono">{html.escape(k)} &times;{v}</span>' for k, v in top_items)
-            + "</div>"
-        )
+    if is_recording and focus_mode:
+        status_right_html = '<span class="sc-focus-pill">Exam Focus Active</span>'
+        body_html = """
+        <div class="sc-focus-shield">
+          <div class="sc-focus-shield-title">Focus / Exam Mode Aktif</div>
+          <div class="sc-focus-shield-sub">
+            Metrik live (<strong>WPM</strong>, <strong>Lexical Fillers</strong>, <strong>Long Pauses</strong>) disembunyikan sementara agar kamu fokus penuh pada jawaban.
+            Semua metrik tetap direkam di latar belakang dan muncul lengkap setelah <strong>Stop &amp; Review</strong>.
+          </div>
+        </div>
+        """
     else:
-        filler_detail_html = '<div class="sc-metric-sub">Tidak ada filler terdeteksi</div>'
+        status_right_html = (
+            f'<span>Latency: <strong>{summary.avg_latency_ms:.0f} ms</strong></span>'
+            f'<span>Words: <strong>{summary.total_words}</strong></span>'
+        )
 
-    pause_detail = (
-        f"Terlama {max(summary.long_pauses):.1f}s &middot; Hesitation Counter"
-        if summary.long_pauses
-        else "Hesitation Counter (&ge;1.5s)"
-    )
+        marker_html = ""
+        if summary.total_words > 0:
+            marker_pct = max(2.0, min(98.0, (summary.wpm / 200.0) * 100.0))
+            marker_color = "var(--sc-green)" if summary.wpm_status == "Ideal" else "var(--sc-amber)"
+            marker_html = f'<div class="sc-gauge-marker" style="left:{marker_pct:.1f}%; background:{marker_color};"></div>'
 
+        if summary.filler_counts:
+            top_items = sorted(summary.filler_counts.items(), key=lambda x: x[1], reverse=True)[:4]
+            filler_detail_html = (
+                '<div class="sc-filler-pills">'
+                + "".join(f'<span class="sc-filler-tag sc-mono">{html.escape(k)} &times;{v}</span>' for k, v in top_items)
+                + "</div>"
+            )
+        else:
+            filler_detail_html = '<div class="sc-metric-sub">Tidak ada filler terdeteksi</div>'
+
+        pause_detail = (
+            f"Terlama {max(summary.long_pauses):.1f}s &middot; Hesitation Counter"
+            if summary.long_pauses
+            else "Hesitation Counter (&ge;1.5s)"
+        )
+
+        body_html = f"""
+        <div class="sc-metrics-stack">
+          <div class="sc-metric-card">
+            <div class="sc-metric-head">
+              <span class="sc-metric-label">Speaking Pace</span>
+              <span class="sc-metric-chip" style="color:{wpm_color}; background:{wpm_bg};">{html.escape(summary.wpm_status)}</span>
+            </div>
+            <div class="sc-pace-row">
+              <div class="sc-metric-value sc-mono" style="color:{wpm_color};">{summary.wpm:.1f}<span class="sc-metric-unit">WPM</span></div>
+              <div class="sc-metric-sub">Zona ideal IELTS &amp; interview: <strong style="color:var(--sc-green);">120&ndash;150 WPM</strong></div>
+            </div>
+            <div>
+              <div class="sc-gauge-track">
+                <div class="sc-gauge-ideal" title="Ideal Band: 120-150 WPM"></div>
+                {marker_html}
+              </div>
+              <div class="sc-gauge-ticks sc-mono">
+                <span>0</span>
+                <span>60</span>
+                <span style="color:var(--sc-green); font-weight:700;">120&ndash;150 Ideal</span>
+                <span>200+</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sc-metrics-pair">
+            <div class="sc-metric-card">
+              <div class="sc-metric-head">
+                <span class="sc-metric-label">Lexical Fillers</span>
+                <span class="sc-metric-chip" style="color:{filler_color}; background:{filler_bg};">{filler_state}</span>
+              </div>
+              <div class="sc-metric-value sc-mono" style="color:{filler_color};">{summary.total_fillers}</div>
+              {filler_detail_html}
+            </div>
+
+            <div class="sc-metric-card">
+              <div class="sc-metric-head">
+                <span class="sc-metric-label">Long Pauses</span>
+                <span class="sc-metric-chip" style="color:{pause_color}; background:{pause_bg};">{pause_state}</span>
+              </div>
+              <div class="sc-metric-value sc-mono" style="color:{pause_color};">{summary.pause_count}</div>
+              <div class="sc-metric-sub">{pause_detail}</div>
+            </div>
+          </div>
+        </div>
+        """
+
+    chime_flag = "1" if timer_chime else "0"
     return f"""
     <div>
-      <div class="sc-status-shell">
+      <div class="{' '.join(shell_classes)}" data-timer-cue="{cue_state}" data-chime-enabled="{chime_flag}" data-session-seq="{int(session_seq)}">
         <div class="sc-status-top">
           <div class="sc-status-left">
             {status_html}
-            <span class="sc-timer-readout sc-mono">
+            {mic_meter_html}
+            <span class="{timer_cls}">
               {format_time(summary.elapsed_seconds)} <span class="sc-timer-target">/ {format_time(safe_target)}</span>
             </span>
             {target_badge}
           </div>
           <div class="sc-status-right sc-mono">
-            <span>Latency: <strong>{summary.avg_latency_ms:.0f} ms</strong></span>
-            <span>Words: <strong>{summary.total_words}</strong></span>
+            {status_right_html}
           </div>
         </div>
         <div class="sc-progress-track">
@@ -119,55 +299,21 @@ def render_metrics_html(summary: SessionSummary, target_s: int, is_recording: bo
         </div>
       </div>
 
-      <div class="sc-metrics-stack">
-        <div class="sc-metric-card">
-          <div class="sc-metric-head">
-            <span class="sc-metric-label">Speaking Pace</span>
-            <span class="sc-metric-chip" style="color:{wpm_color}; background:{wpm_bg};">{html.escape(summary.wpm_status)}</span>
-          </div>
-          <div class="sc-pace-row">
-            <div class="sc-metric-value sc-mono" style="color:{wpm_color};">{summary.wpm:.1f}<span class="sc-metric-unit">WPM</span></div>
-            <div class="sc-metric-sub">Zona ideal IELTS &amp; interview: <strong style="color:var(--sc-green);">120&ndash;150 WPM</strong></div>
-          </div>
-          <div>
-            <div class="sc-gauge-track">
-              <div class="sc-gauge-ideal" title="Ideal Band: 120-150 WPM"></div>
-              {marker_html}
-            </div>
-            <div class="sc-gauge-ticks sc-mono">
-              <span>0</span>
-              <span>60</span>
-              <span style="color:var(--sc-green); font-weight:700;">120&ndash;150 Ideal</span>
-              <span>200+</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="sc-metrics-pair">
-          <div class="sc-metric-card">
-            <div class="sc-metric-head">
-              <span class="sc-metric-label">Lexical Fillers</span>
-              <span class="sc-metric-chip" style="color:{filler_color}; background:{filler_bg};">{filler_state}</span>
-            </div>
-            <div class="sc-metric-value sc-mono" style="color:{filler_color};">{summary.total_fillers}</div>
-            {filler_detail_html}
-          </div>
-
-          <div class="sc-metric-card">
-            <div class="sc-metric-head">
-              <span class="sc-metric-label">Long Pauses</span>
-              <span class="sc-metric-chip" style="color:{pause_color}; background:{pause_bg};">{pause_state}</span>
-            </div>
-            <div class="sc-metric-value sc-mono" style="color:{pause_color};">{summary.pause_count}</div>
-            <div class="sc-metric-sub">{pause_detail}</div>
-          </div>
-        </div>
-      </div>
+      {body_html}
     </div>
     """
 
 
-def render_transcript_html(transcript: str, is_recording: bool = False) -> str:
+def render_transcript_html(transcript: str, is_recording: bool = False, focus_mode: bool = False) -> str:
+    if is_recording and focus_mode:
+        body = (
+            '<div class="sc-empty-state is-focus">'
+            '<div class="sc-empty-title">Transkrip disembunyikan sementara (Focus / Exam Mode)</div>'
+            '<div>Suara tetap direkam dan ditranskripsi di latar belakang. Transkrip lengkap dengan highlight filler akan muncul setelah <strong>Stop &amp; Review</strong>.</div>'
+            "</div>"
+        )
+        return f'<div class="sc-transcript-box is-focus-box">{body}</div>'
+
     if not transcript.strip():
         title = "Mendengarkan suara mikrofon..." if is_recording else "Belum ada transkrip sesi"
         detail = (

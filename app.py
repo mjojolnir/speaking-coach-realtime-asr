@@ -19,6 +19,170 @@ PWA_HEAD = """
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Speaking Coach">
 <link rel="apple-touch-icon" href="/pwa_icon/192">
+<script>
+(() => {
+  if (window.__scClientInit) return;
+  window.__scClientInit = true;
+
+  const STORAGE_KEY = "sc-theme";
+  let audioCtx = null;
+  let lastSessionSeq = null;
+  let firedWarn = false;
+  let firedDone = false;
+
+  function detectDark() {
+    return (
+      document.documentElement.classList.contains("dark") ||
+      (document.body && document.body.classList.contains("dark"))
+    );
+  }
+
+  function syncThemeButtons(isDark) {
+    const pressed = isDark ? "true" : "false";
+    const title = isDark ? "Switch to light theme" : "Switch to dark theme";
+    const text = isDark ? "Light" : "Dark";
+    document.querySelectorAll("[data-sc-theme-toggle]").forEach((btn) => {
+      if (btn.getAttribute("aria-pressed") !== pressed) {
+        btn.setAttribute("aria-pressed", pressed);
+      }
+      if (btn.getAttribute("title") !== title) {
+        btn.setAttribute("title", title);
+      }
+      const label = btn.querySelector(".sc-theme-label");
+      if (label && label.textContent !== text) {
+        label.textContent = text;
+      }
+    });
+  }
+
+  function applyTheme(isDark, persist) {
+    document.documentElement.classList.toggle("dark", isDark);
+    if (document.body) {
+      document.body.classList.toggle("dark", isDark);
+    }
+    syncThemeButtons(isDark);
+    if (persist) {
+      try {
+        localStorage.setItem(STORAGE_KEY, isDark ? "dark" : "light");
+      } catch (_) {}
+    }
+  }
+
+  function initTheme() {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(STORAGE_KEY);
+    } catch (_) {}
+    if (saved === "dark" || saved === "light") {
+      applyTheme(saved === "dark", false);
+    } else {
+      const prefersDark =
+        detectDark() ||
+        (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      applyTheme(prefersDark, false);
+    }
+  }
+
+  function ensureAudioContext() {
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) return null;
+    if (!audioCtx) {
+      try {
+        audioCtx = new AudioCtor();
+      } catch (_) {
+        return null;
+      }
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, startOffset, duration, gainPeak) {
+    const ctx = ensureAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + startOffset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function checkTimerCue() {
+    const shell = document.querySelector(".sc-status-shell[data-timer-cue]");
+    if (!shell) return;
+    const cue = shell.getAttribute("data-timer-cue");
+    const enabled = shell.getAttribute("data-chime-enabled") === "1";
+    const seq = shell.getAttribute("data-session-seq") || "0";
+
+    if (seq !== lastSessionSeq || cue === "idle") {
+      lastSessionSeq = seq;
+      firedWarn = false;
+      firedDone = false;
+      return;
+    }
+    if (!enabled) return;
+
+    if (cue === "warn" && !firedWarn) {
+      firedWarn = true;
+      playTone(523.25, 0.0, 0.28, 0.075);
+    } else if (cue === "done" && !firedDone) {
+      firedDone = true;
+      firedWarn = true;
+      playTone(523.25, 0.0, 0.24, 0.08);
+      playTone(659.25, 0.16, 0.36, 0.085);
+    }
+  }
+
+  document.addEventListener("click", (ev) => {
+    const path = ev.composedPath ? ev.composedPath() : [ev.target];
+    for (const node of path) {
+      if (node && node.nodeType === 1 && node.hasAttribute && node.hasAttribute("data-sc-theme-toggle")) {
+        ev.preventDefault();
+        applyTheme(!detectDark(), true);
+        return;
+      }
+    }
+    // Unlock Web Audio on user interaction (e.g., Start Practice click)
+    ensureAudioContext();
+  });
+
+  function startObservers() {
+    initTheme();
+    const body = document.body;
+    if (!body) return;
+
+    let rafScheduled = false;
+    const scheduleSync = () => {
+      if (rafScheduled) return;
+      rafScheduled = true;
+      window.requestAnimationFrame(() => {
+        rafScheduled = false;
+        syncThemeButtons(detectDark());
+        checkTimerCue();
+      });
+    };
+
+    const domObserver = new MutationObserver(scheduleSync);
+    domObserver.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    scheduleSync();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startObservers);
+  } else {
+    startObservers();
+  }
+})();
+</script>
 """
 
 

@@ -61,6 +61,9 @@ class SetupSection:
     duration_dd: gr.Dropdown
     mic_dd: gr.Dropdown
     refresh_mic_btn: gr.Button
+    focus_mode_cb: gr.Checkbox
+    auto_stop_cb: gr.Checkbox
+    timer_chime_cb: gr.Checkbox
     start_btn: gr.Button
     stop_btn: gr.Button
 
@@ -108,6 +111,30 @@ def build_setup_section(
             shuffle_btn = gr.Button("Shuffle Prompt", variant="secondary", size="sm", elem_classes=["sc-compact-btn"])
             refresh_mic_btn = gr.Button("Refresh Mic", variant="secondary", size="sm", elem_classes=["sc-compact-btn"])
 
+        with gr.Column(elem_classes=["sc-options-card"]):
+            gr.HTML('<div class="sc-options-title">Practice Options</div>')
+            focus_mode_cb = gr.Checkbox(
+                label="Focus / Exam Mode",
+                value=False,
+                info="Sembunyikan metrik & transkrip saat merekam",
+                container=False,
+                elem_classes=["sc-option-check"],
+            )
+            auto_stop_cb = gr.Checkbox(
+                label="Auto-stop",
+                value=False,
+                info="Otomatis berhenti & tampilkan feedback saat durasi target habis",
+                container=False,
+                elem_classes=["sc-option-check"],
+            )
+            timer_chime_cb = gr.Checkbox(
+                label="Timer Chime (Nada Pengingat)",
+                value=True,
+                info="Bunyi nada lembut saat sisa 15 detik & saat waktu habis",
+                container=False,
+                elem_classes=["sc-option-check"],
+            )
+
         with gr.Row():
             start_btn = gr.Button("Start Practice", variant="primary", size="lg")
             stop_btn = gr.Button("Stop & Review", variant="stop", size="lg", interactive=False)
@@ -120,6 +147,9 @@ def build_setup_section(
         duration_dd=duration_dd,
         mic_dd=mic_dd,
         refresh_mic_btn=refresh_mic_btn,
+        focus_mode_cb=focus_mode_cb,
+        auto_stop_cb=auto_stop_cb,
+        timer_chime_cb=timer_chime_cb,
         start_btn=start_btn,
         stop_btn=stop_btn,
     )

@@ -45,6 +45,19 @@ class CoachController:
         self.target_duration = 120
         self.active_mode = "General Practice"
         self.active_prompt = ""
+        self.focus_mode = False
+        self.auto_stop = False
+        self.timer_chime = True
+        self.session_seq = 0
+
+    def _read_mic_level(self) -> tuple[float, float]:
+        getter = getattr(self.engine, "get_current_rms", None)
+        if callable(getter):
+            rms = float(getter() or 0.0)
+        else:
+            rms = float(getattr(self.engine, "current_rms", 0.0) or 0.0)
+        threshold = float(getattr(self.engine, "rms_threshold", 0.012) or 0.012)
+        return rms, threshold
 
     def _on_transcript(self, ev: TranscriptEvent) -> None:
         with self.lock:
@@ -57,7 +70,17 @@ class CoachController:
     def load_all_sessions(self) -> list[dict]:
         return self._load_sessions()
 
-    def start(self, mode: str, selected_prompt: str, custom_prompt: str, duration_s: int, mic_id: int):
+    def start(
+        self,
+        mode: str,
+        selected_prompt: str,
+        custom_prompt: str,
+        duration_s: int,
+        mic_id: int,
+        focus_mode: bool = False,
+        auto_stop: bool = False,
+        timer_chime: bool = True,
+    ):
         prompt = resolve_active_prompt(selected_prompt, custom_prompt)
         device = None if mic_id == -1 else int(mic_id)
 
@@ -72,6 +95,10 @@ class CoachController:
             self.target_duration = int(duration_s)
             self.active_mode = mode
             self.active_prompt = prompt
+            self.focus_mode = bool(focus_mode)
+            self.auto_stop = bool(auto_stop)
+            self.timer_chime = bool(timer_chime)
+            self.session_seq += 1
             self.analyzer.start_session(mode=mode, prompt=prompt)
             self.is_recording = True
 
@@ -84,12 +111,33 @@ class CoachController:
         with self.lock:
             summary = self.analyzer.get_summary()
             target = self.target_duration
+            active_focus = self.focus_mode
+            active_chime = self.timer_chime
+            seq = self.session_seq
+
+        mic_rms, rms_threshold = self._read_mic_level()
 
         return (
-            render_metrics_html(summary, target, True),
-            render_transcript_html(summary.full_transcript, is_recording=True),
+            render_metrics_html(
+                summary,
+                target,
+                True,
+                mic_rms=mic_rms,
+                rms_threshold=rms_threshold,
+                focus_mode=active_focus,
+                timer_chime=active_chime,
+                session_seq=seq,
+            ),
+            render_transcript_html(summary.full_transcript, is_recording=True, focus_mode=active_focus),
             render_feedback_html([]),
-            render_prompt_card_html(mode, prompt, is_recording=True),
+            render_prompt_card_html(
+                mode,
+                prompt,
+                is_recording=True,
+                elapsed_s=summary.elapsed_seconds,
+                target_s=target,
+                focus_mode=active_focus,
+            ),
             "",
             '<div class="sc-copy-status"></div>',
             gr.update(interactive=False),
@@ -105,10 +153,89 @@ class CoachController:
             summary = self.analyzer.get_summary()
             recording = self.is_recording
             target = self.target_duration
+            mode = self.active_mode
+            prompt = self.active_prompt
+            active_focus = self.focus_mode
+            active_auto_stop = self.auto_stop
+            active_chime = self.timer_chime
+            seq = self.session_seq
+
+        if recording and active_auto_stop and summary.elapsed_seconds >= max(1, target):
+            return self.stop()
+
+        mic_rms, rms_threshold = self._read_mic_level() if recording else (0.0, 0.012)
         return (
-            render_metrics_html(summary, target, recording),
-            render_transcript_html(summary.full_transcript, is_recording=recording),
-            summary.full_transcript,
+            render_metrics_html(
+                summary,
+                target,
+                recording,
+                mic_rms=mic_rms,
+                rms_threshold=rms_threshold,
+                focus_mode=active_focus,
+                timer_chime=active_chime,
+                session_seq=seq,
+            ),
+            render_transcript_html(summary.full_transcript, is_recording=recording, focus_mode=active_focus),
+            gr.skip(),
+            gr.skip(),
+            render_prompt_card_html(
+                mode,
+                prompt,
+                is_recording=recording,
+                elapsed_s=summary.elapsed_seconds,
+                target_s=target,
+                focus_mode=active_focus,
+            ),
+            "" if (recording and active_focus) else summary.full_transcript,
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+            gr.skip(),
+        )
+
+    def update_options(self, focus_mode: bool, auto_stop: bool, timer_chime: bool):
+        with self.lock:
+            self.focus_mode = bool(focus_mode)
+            self.auto_stop = bool(auto_stop)
+            self.timer_chime = bool(timer_chime)
+            recording = self.is_recording
+            if not recording:
+                return gr.skip(), gr.skip(), gr.skip()
+            summary = self.analyzer.get_summary()
+            target = self.target_duration
+            mode = self.active_mode
+            prompt = self.active_prompt
+            active_focus = self.focus_mode
+            active_chime = self.timer_chime
+            seq = self.session_seq
+
+        mic_rms, rms_threshold = self._read_mic_level()
+        return (
+            render_metrics_html(
+                summary,
+                target,
+                True,
+                mic_rms=mic_rms,
+                rms_threshold=rms_threshold,
+                focus_mode=active_focus,
+                timer_chime=active_chime,
+                session_seq=seq,
+            ),
+            render_transcript_html(summary.full_transcript, is_recording=True, focus_mode=active_focus),
+            render_prompt_card_html(
+                mode,
+                prompt,
+                is_recording=True,
+                elapsed_s=summary.elapsed_seconds,
+                target_s=target,
+                focus_mode=active_focus,
+            ),
         )
 
     def stop(self):
@@ -124,6 +251,8 @@ class CoachController:
             target = self.target_duration
             mode = self.active_mode
             prompt = self.active_prompt
+            active_chime = self.timer_chime
+            seq = self.session_seq
 
         prev_session = self._get_last_session()
         feedback_items = generate_feedback(final_summary, prev_session)
@@ -141,11 +270,19 @@ class CoachController:
 
         # Indices 0..3 stay (metrics_html, transcript_html, feedback_html, history_rows) for QA-01.
         return (
-            render_metrics_html(final_summary, target, False),
-            render_transcript_html(final_summary.full_transcript, is_recording=False),
+            render_metrics_html(
+                final_summary,
+                target,
+                False,
+                mic_rms=0.0,
+                focus_mode=False,
+                timer_chime=active_chime,
+                session_seq=seq,
+            ),
+            render_transcript_html(final_summary.full_transcript, is_recording=False, focus_mode=False),
             render_feedback_html(feedback_items),
             history_rows,
-            render_prompt_card_html(mode, prompt, is_recording=False),
+            render_prompt_card_html(mode, prompt, is_recording=False, target_s=target, focus_mode=False),
             final_summary.full_transcript,
             gr.update(interactive=has_text),
             gr.update(value=md_path, interactive=bool(md_path)),
