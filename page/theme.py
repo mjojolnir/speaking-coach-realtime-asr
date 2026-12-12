@@ -90,8 +90,18 @@ CUSTOM_CSS = """
   --sc-amber-soft: #f4e1be;
   --sc-amber-ink: #6b4413;
   --sc-blue: #2c6e8d;
+  --sc-blue-soft: rgba(44, 110, 141, 0.14);
+  --sc-blue-ink: #1b506a;
+  --sc-blue-border: rgba(44, 110, 141, 0.30);
   --sc-green: #3f7a4f;
-  --sc-green-soft: rgba(63, 122, 79, 0.13);
+  --sc-green-soft: rgba(63, 122, 79, 0.14);
+  --sc-green-ink: #245733;
+  --sc-green-border: rgba(63, 122, 79, 0.32);
+  --sc-amber-border: rgba(198, 134, 58, 0.38);
+  --sc-plum: #72508a;
+  --sc-plum-soft: rgba(114, 80, 138, 0.13);
+  --sc-plum-ink: #533368;
+  --sc-plum-border: rgba(114, 80, 138, 0.28);
   --sc-danger: #b3261e;
   --sc-danger-soft: rgba(179, 38, 30, 0.12);
   --sc-card-shadow: 0 1px 2px rgba(46, 27, 16, 0.05);
@@ -111,9 +121,19 @@ CUSTOM_CSS = """
   --sc-amber: #e0a85c;
   --sc-amber-soft: #3a2a16;
   --sc-amber-ink: #f0c98a;
+  --sc-amber-border: rgba(224, 168, 92, 0.36);
   --sc-blue: #6fb3d1;
+  --sc-blue-soft: rgba(111, 179, 209, 0.18);
+  --sc-blue-ink: #96d4ef;
+  --sc-blue-border: rgba(111, 179, 209, 0.34);
   --sc-green: #7cc08d;
-  --sc-green-soft: rgba(124, 192, 141, 0.16);
+  --sc-green-soft: rgba(124, 192, 141, 0.18);
+  --sc-green-ink: #9be0ac;
+  --sc-green-border: rgba(124, 192, 141, 0.34);
+  --sc-plum: #bd9ad1;
+  --sc-plum-soft: rgba(189, 154, 209, 0.17);
+  --sc-plum-ink: #dec2f2;
+  --sc-plum-border: rgba(189, 154, 209, 0.32);
   --sc-danger: #ff7b72;
   --sc-danger-soft: rgba(255, 123, 114, 0.16);
   --sc-card-shadow: none;
@@ -126,11 +146,58 @@ gradio-app,
   color: var(--sc-ink) !important;
 }
 
+gradio-app {
+  width: 100% !important;
+}
+
 .gradio-container {
-  max-width: 1280px !important;
+  width: 100% !important;
+  max-width: 1200px !important;
   margin: 0 auto !important;
   padding-top: 16px !important;
   padding-bottom: 32px !important;
+  box-sizing: border-box !important;
+}
+
+.gradio-container > .main,
+.gradio-container .app,
+.gradio-container .app.fillable,
+.gradio-container main.contain {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* Lock Practice Studio 2-column geometry so prompt length never resizes the page */
+.sc-studio-row {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.sc-setup-col,
+.sc-monitor-col {
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+@media (min-width: 860px) {
+  .sc-studio-row {
+    flex-wrap: nowrap !important;
+  }
+
+  .sc-setup-col {
+    flex: 0 0 360px !important;
+    width: 360px !important;
+    max-width: 360px !important;
+  }
+
+  .sc-monitor-col {
+    flex: 1 1 0% !important;
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
 }
 
 .sc-mono {
@@ -162,6 +229,16 @@ gradio-app,
   border: 1px solid var(--sc-line) !important;
   border-radius: 12px !important;
   box-shadow: var(--sc-card-shadow) !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.sc-panel .wrap .secondary-wrap,
+.sc-clean-field .wrap .secondary-wrap {
+  min-width: 0 !important;
+  max-width: 100% !important;
 }
 
 .sc-panel .wrap .secondary-wrap input,
@@ -170,6 +247,8 @@ gradio-app,
   text-overflow: ellipsis !important;
   overflow: hidden !important;
   white-space: nowrap !important;
+  min-width: 0 !important;
+  width: 100% !important;
   color: var(--sc-ink) !important;
 }
 
@@ -410,6 +489,8 @@ button.stop {
 
 /* Active Prompt Cue Card */
 .sc-cue-card {
+  width: 100%;
+  box-sizing: border-box;
   padding: 18px 22px;
   border-radius: 16px;
   border: 1px solid var(--sc-line);
@@ -417,6 +498,26 @@ button.stop {
   background: var(--sc-raised);
   box-shadow: var(--sc-card-shadow);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, padding 0.2s ease;
+}
+
+.sc-cue-card.sc-mode-ielts {
+  border-left-color: var(--sc-blue);
+  --sc-cue-accent: var(--sc-blue);
+}
+
+.sc-cue-card.sc-mode-lpdp {
+  border-left-color: var(--sc-amber);
+  --sc-cue-accent: var(--sc-amber);
+}
+
+.sc-cue-card.sc-mode-job {
+  border-left-color: var(--sc-green);
+  --sc-cue-accent: var(--sc-green);
+}
+
+.sc-cue-card.sc-mode-default {
+  border-left-color: var(--sc-plum);
+  --sc-cue-accent: var(--sc-plum);
 }
 
 .sc-cue-card.is-recording {
@@ -463,8 +564,33 @@ button.stop {
   border-radius: 10px;
   font-size: 0.75rem;
   font-weight: 700;
+  border: 1px solid transparent;
   background: var(--sc-amber-soft);
   color: var(--sc-amber-ink);
+}
+
+.sc-mode-badge.sc-mode-ielts {
+  background: var(--sc-blue-soft);
+  color: var(--sc-blue-ink);
+  border-color: var(--sc-blue-border);
+}
+
+.sc-mode-badge.sc-mode-lpdp {
+  background: var(--sc-amber-soft);
+  color: var(--sc-amber-ink);
+  border-color: var(--sc-amber-border);
+}
+
+.sc-mode-badge.sc-mode-job {
+  background: var(--sc-green-soft);
+  color: var(--sc-green-ink);
+  border-color: var(--sc-green-border);
+}
+
+.sc-mode-badge.sc-mode-default {
+  background: var(--sc-plum-soft);
+  color: var(--sc-plum-ink);
+  border-color: var(--sc-plum-border);
 }
 
 .sc-focus-chip {
@@ -511,6 +637,8 @@ button.stop {
   line-height: 1.48;
   color: var(--sc-ink);
   letter-spacing: -0.015em;
+  overflow-wrap: break-word;
+  word-break: break-word;
   transition: font-size 0.2s ease;
 }
 
@@ -522,6 +650,58 @@ button.stop {
 .sc-cue-card.is-focus .sc-cue-text {
   font-size: 1.34rem;
   line-height: 1.42;
+}
+
+.sc-cue-points {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--sc-line);
+  background: var(--sc-surface);
+}
+
+.sc-cue-points-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sc-muted);
+  margin-bottom: 7px;
+}
+
+.sc-cue-points-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+}
+
+@media (max-width: 680px) {
+  .sc-cue-points-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sc-cue-point-item {
+  position: relative;
+  padding-left: 14px;
+  font-size: 0.85rem;
+  line-height: 1.42;
+  color: var(--sc-ink);
+  overflow-wrap: break-word;
+}
+
+.sc-cue-point-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.52em;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sc-cue-accent, var(--sc-blue));
 }
 
 /* Status & Duration Progress */

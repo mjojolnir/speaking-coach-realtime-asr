@@ -8,7 +8,7 @@ from typing import Optional
 
 import gradio as gr
 
-from page.monitor import format_time
+from page.monitor import format_time, get_mode_badge_class
 from src.analyzer import highlight_fillers_html
 
 HISTORY_HEADERS = [
@@ -197,10 +197,13 @@ def render_session_inspector_html(session: Optional[dict]) -> str:
         else '<span style="color:var(--sc-muted);">Transkrip kosong.</span>'
     )
 
+    mode_text = str(session.get("mode", "Practice"))
+    mode_cls = get_mode_badge_class(mode_text)
+
     return f"""
     <div class="sc-inspector-card">
       <div class="sc-cue-meta">
-        <span class="sc-mode-badge">{html.escape(str(session.get('mode', 'Practice')))}</span>
+        <span class="sc-mode-badge {mode_cls}">{html.escape(mode_text)}</span>
         <span class="sc-cue-tag sc-mono">{html.escape(str(session.get('timestamp', '-')))}</span>
       </div>
       <div class="sc-cue-text" style="font-size:1.0rem; margin-bottom:4px;">{html.escape(str(session.get('prompt', '-') or '-'))}</div>

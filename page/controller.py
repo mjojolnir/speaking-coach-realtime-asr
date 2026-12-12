@@ -20,7 +20,7 @@ from page.monitor import (
     render_prompt_card_html,
     render_transcript_html,
 )
-from page.setup import resolve_active_prompt
+from page.setup import get_cue_points, resolve_active_prompt
 from src.analyzer import FluencyAnalyzer
 from src.asr_engine import PauseEvent, RealtimeASREngine, TranscriptEvent
 from src.feedback import generate_feedback, get_last_session, load_sessions, save_session
@@ -48,6 +48,7 @@ class CoachController:
         self.focus_mode = False
         self.auto_stop = False
         self.timer_chime = True
+        self.show_cue_points = True
         self.session_seq = 0
 
     def _read_mic_level(self) -> tuple[float, float]:
@@ -80,6 +81,7 @@ class CoachController:
         focus_mode: bool = False,
         auto_stop: bool = False,
         timer_chime: bool = True,
+        show_cue_points: bool = True,
     ):
         prompt = resolve_active_prompt(selected_prompt, custom_prompt)
         device = None if mic_id == -1 else int(mic_id)
@@ -98,6 +100,7 @@ class CoachController:
             self.focus_mode = bool(focus_mode)
             self.auto_stop = bool(auto_stop)
             self.timer_chime = bool(timer_chime)
+            self.show_cue_points = bool(show_cue_points)
             self.session_seq += 1
             self.analyzer.start_session(mode=mode, prompt=prompt)
             self.is_recording = True
@@ -113,6 +116,7 @@ class CoachController:
             target = self.target_duration
             active_focus = self.focus_mode
             active_chime = self.timer_chime
+            active_cues = self.show_cue_points
             seq = self.session_seq
 
         mic_rms, rms_threshold = self._read_mic_level()
@@ -137,6 +141,8 @@ class CoachController:
                 elapsed_s=summary.elapsed_seconds,
                 target_s=target,
                 focus_mode=active_focus,
+                cue_points=get_cue_points(mode, prompt),
+                show_cue_points=active_cues,
             ),
             "",
             '<div class="sc-copy-status"></div>',
@@ -158,6 +164,7 @@ class CoachController:
             active_focus = self.focus_mode
             active_auto_stop = self.auto_stop
             active_chime = self.timer_chime
+            active_cues = self.show_cue_points
             seq = self.session_seq
 
         if recording and active_auto_stop and summary.elapsed_seconds >= max(1, target):
@@ -185,6 +192,8 @@ class CoachController:
                 elapsed_s=summary.elapsed_seconds,
                 target_s=target,
                 focus_mode=active_focus,
+                cue_points=get_cue_points(mode, prompt),
+                show_cue_points=active_cues,
             ),
             "" if (recording and active_focus) else summary.full_transcript,
             gr.skip(),
@@ -199,20 +208,43 @@ class CoachController:
             gr.skip(),
         )
 
-    def update_options(self, focus_mode: bool, auto_stop: bool, timer_chime: bool):
+    def update_options(
+        self,
+        focus_mode: bool,
+        auto_stop: bool,
+        timer_chime: bool,
+        show_cue_points: bool = True,
+        selected_mode: str = "",
+        selected_prompt: str = "",
+        custom_prompt: str = "",
+    ):
         with self.lock:
             self.focus_mode = bool(focus_mode)
             self.auto_stop = bool(auto_stop)
             self.timer_chime = bool(timer_chime)
+            self.show_cue_points = bool(show_cue_points)
             recording = self.is_recording
             if not recording:
-                return gr.skip(), gr.skip(), gr.skip()
+                idle_mode = selected_mode or self.active_mode
+                idle_prompt = resolve_active_prompt(selected_prompt, custom_prompt) or self.active_prompt
+                return (
+                    gr.skip(),
+                    gr.skip(),
+                    render_prompt_card_html(
+                        idle_mode,
+                        idle_prompt,
+                        is_recording=False,
+                        cue_points=get_cue_points(idle_mode, idle_prompt),
+                        show_cue_points=self.show_cue_points,
+                    ),
+                )
             summary = self.analyzer.get_summary()
             target = self.target_duration
             mode = self.active_mode
             prompt = self.active_prompt
             active_focus = self.focus_mode
             active_chime = self.timer_chime
+            active_cues = self.show_cue_points
             seq = self.session_seq
 
         mic_rms, rms_threshold = self._read_mic_level()
@@ -235,6 +267,8 @@ class CoachController:
                 elapsed_s=summary.elapsed_seconds,
                 target_s=target,
                 focus_mode=active_focus,
+                cue_points=get_cue_points(mode, prompt),
+                show_cue_points=active_cues,
             ),
         )
 
@@ -252,6 +286,7 @@ class CoachController:
             mode = self.active_mode
             prompt = self.active_prompt
             active_chime = self.timer_chime
+            active_cues = self.show_cue_points
             seq = self.session_seq
 
         prev_session = self._get_last_session()
@@ -282,7 +317,15 @@ class CoachController:
             render_transcript_html(final_summary.full_transcript, is_recording=False, focus_mode=False),
             render_feedback_html(feedback_items),
             history_rows,
-            render_prompt_card_html(mode, prompt, is_recording=False, target_s=target, focus_mode=False),
+            render_prompt_card_html(
+                mode,
+                prompt,
+                is_recording=False,
+                target_s=target,
+                focus_mode=False,
+                cue_points=get_cue_points(mode, prompt),
+                show_cue_points=active_cues,
+            ),
             final_summary.full_transcript,
             gr.update(interactive=has_text),
             gr.update(value=md_path, interactive=bool(md_path)),

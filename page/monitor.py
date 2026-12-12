@@ -22,6 +22,28 @@ def format_time(seconds: float) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
+def get_mode_badge_class(mode: str) -> str:
+    lower = (mode or "").lower()
+    if "ielts" in lower:
+        return "sc-mode-ielts"
+    if "lpdp" in lower:
+        return "sc-mode-lpdp"
+    if "job" in lower:
+        return "sc-mode-job"
+    return "sc-mode-default"
+
+
+def _get_cue_points_heading(mode: str) -> str:
+    lower = (mode or "").lower()
+    if "ielts" in lower:
+        return "You should say:"
+    if "job" in lower:
+        return "Key points (STAR):"
+    if "lpdp" in lower:
+        return "Key points to cover:"
+    return "Talking points (PREP):"
+
+
 def _compute_timer_cue(elapsed_s: float, target_s: int, is_recording: bool) -> tuple[str, float]:
     safe_target = max(1, int(target_s))
     remaining_s = float(safe_target) - float(elapsed_s)
@@ -83,14 +105,17 @@ def render_prompt_card_html(
     elapsed_s: float = 0.0,
     target_s: int = 120,
     focus_mode: bool = False,
+    cue_points: Optional[list[str]] = None,
+    show_cue_points: bool = True,
 ) -> str:
     safe_mode = html.escape(mode or "Practice Mode")
+    mode_cls = get_mode_badge_class(mode)
     safe_prompt = html.escape(
         prompt.strip() if prompt and prompt.strip() else "Pilih pertanyaan latihan atau tulis Custom Prompt di panel kiri."
     )
     cue_state, remaining_s = _compute_timer_cue(elapsed_s, target_s, is_recording)
 
-    card_classes = ["sc-cue-card"]
+    card_classes = ["sc-cue-card", mode_cls]
     if is_recording:
         card_classes.append("is-recording")
         if focus_mode:
@@ -119,16 +144,33 @@ def render_prompt_card_html(
         tag_cls = "sc-cue-tag sc-cue-tag-live sc-mono"
         state_label = f"LIVE CUE &middot; {format_time(remaining_s)} LEFT"
 
+    points_html = ""
+    if show_cue_points and cue_points:
+        heading = html.escape(_get_cue_points_heading(mode))
+        items_html = "".join(
+            f'<li class="sc-cue-point-item">{html.escape(str(pt))}</li>'
+            for pt in cue_points
+            if str(pt).strip()
+        )
+        if items_html:
+            points_html = (
+                f'<div class="sc-cue-points">'
+                f'<div class="sc-cue-points-label">{heading}</div>'
+                f'<ul class="sc-cue-points-list">{items_html}</ul>'
+                f"</div>"
+            )
+
     return f"""
     <div class="{' '.join(card_classes)}">
       <div class="sc-cue-meta">
         <div class="sc-cue-badges">
-          <span class="sc-mode-badge">{safe_mode}</span>
+          <span class="sc-mode-badge {mode_cls}">{safe_mode}</span>
           {focus_chip}
         </div>
         <span class="{tag_cls}">{state_label}</span>
       </div>
       <div class="sc-cue-text">{safe_prompt}</div>
+      {points_html}
     </div>
     """
 
@@ -412,9 +454,18 @@ def build_monitor_section(
     initial_prompt: str,
     initial_summary: SessionSummary,
     initial_target_s: int = 120,
+    initial_cue_points: Optional[list[str]] = None,
 ) -> MonitorSection:
     return MonitorSection(
-        prompt_card_html=gr.HTML(value=render_prompt_card_html(initial_mode, initial_prompt, is_recording=False)),
+        prompt_card_html=gr.HTML(
+            value=render_prompt_card_html(
+                initial_mode,
+                initial_prompt,
+                is_recording=False,
+                cue_points=initial_cue_points,
+                show_cue_points=True,
+            )
+        ),
         metrics_html=gr.HTML(value=render_metrics_html(initial_summary, initial_target_s, is_recording=False)),
     )
 

@@ -12,6 +12,15 @@ import gradio as gr
 from src.asr_engine import list_input_devices
 
 PROMPTS_PATH = Path("data/prompts.json")
+CUE_POINTS_PATH = Path("data/cue_points.json")
+_CUE_POINTS_CACHE: dict | None = None
+
+DEFAULT_FALLBACK_CUES: list[str] = [
+    "Point — state your main answer clearly",
+    "Reason — explain why you hold this view",
+    "Example — back it up with a real experience",
+    "Point — wrap up with a concise takeaway",
+]
 
 DURATION_CHOICES: list[tuple[str, int]] = [
     ("1 Menit (60s)", 60),
@@ -28,6 +37,41 @@ def load_prompts(path: Path = PROMPTS_PATH) -> dict[str, list[str]]:
             if isinstance(data, dict) and data:
                 return data
     return {"General Practice": ["Tell me about yourself and your goals."]}
+
+
+def load_cue_points(path: Path = CUE_POINTS_PATH) -> dict:
+    global _CUE_POINTS_CACHE
+    if path == CUE_POINTS_PATH and _CUE_POINTS_CACHE is not None:
+        return _CUE_POINTS_CACHE
+    data: dict = {}
+    if path.exists():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    data = loaded
+        except (OSError, json.JSONDecodeError):
+            data = {}
+    if path == CUE_POINTS_PATH:
+        _CUE_POINTS_CACHE = data
+    return data
+
+
+def get_cue_points(mode: str, prompt: str, path: Path = CUE_POINTS_PATH) -> list[str]:
+    data = load_cue_points(path)
+    prompt_key = (prompt or "").strip()
+    prompts_map = data.get("prompts") or {}
+    if prompt_key and prompt_key in prompts_map and isinstance(prompts_map[prompt_key], list):
+        return [str(item) for item in prompts_map[prompt_key]]
+
+    mode_defaults = data.get("mode_defaults") or {}
+    if mode in mode_defaults and isinstance(mode_defaults[mode], list):
+        return [str(item) for item in mode_defaults[mode]]
+
+    fallback = data.get("fallback")
+    if isinstance(fallback, list) and fallback:
+        return [str(item) for item in fallback]
+    return list(DEFAULT_FALLBACK_CUES)
 
 
 def get_mic_choices() -> list[tuple[str, int]]:
@@ -61,6 +105,7 @@ class SetupSection:
     duration_dd: gr.Dropdown
     mic_dd: gr.Dropdown
     refresh_mic_btn: gr.Button
+    show_cue_points_cb: gr.Checkbox
     focus_mode_cb: gr.Checkbox
     auto_stop_cb: gr.Checkbox
     timer_chime_cb: gr.Checkbox
@@ -113,6 +158,13 @@ def build_setup_section(
 
         with gr.Column(elem_classes=["sc-options-card"]):
             gr.HTML('<div class="sc-options-title">Practice Options</div>')
+            show_cue_points_cb = gr.Checkbox(
+                label="Cue Card Bullet Points",
+                value=True,
+                info="Tampilkan poin panduan bicara (IELTS / STAR / PREP) di Cue Card",
+                container=False,
+                elem_classes=["sc-option-check"],
+            )
             focus_mode_cb = gr.Checkbox(
                 label="Focus / Exam Mode",
                 value=False,
@@ -147,6 +199,7 @@ def build_setup_section(
         duration_dd=duration_dd,
         mic_dd=mic_dd,
         refresh_mic_btn=refresh_mic_btn,
+        show_cue_points_cb=show_cue_points_cb,
         focus_mode_cb=focus_mode_cb,
         auto_stop_cb=auto_stop_cb,
         timer_chime_cb=timer_chime_cb,

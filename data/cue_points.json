@@ -1,0 +1,120 @@
+{
+  "prompts": {
+    "Describe a challenging project you worked on and how you overcame obstacles.": [
+      "What the project was and your main role",
+      "The biggest obstacle or setback you faced",
+      "Concrete steps you took to solve it",
+      "The final outcome and what you learned"
+    ],
+    "Describe a skill you learned recently that has been useful in your daily life.": [
+      "What the skill is and why you chose it",
+      "How and how long you practiced to learn it",
+      "A specific moment it helped you recently",
+      "How you plan to improve it further"
+    ],
+    "Describe a time when you had to make an important decision under pressure.": [
+      "The situation and why the deadline was tight",
+      "The options and trade-offs you considered",
+      "What you decided and how you executed it",
+      "How it turned out and your reflection"
+    ],
+    "Describe a piece of technology you find very helpful for studying or working.": [
+      "What the tool or device is and how you found it",
+      "Key features you use most often",
+      "How it improves your productivity or workflow",
+      "One limitation and how you work around it"
+    ],
+    "Describe a person who has inspired you to improve yourself.": [
+      "Who the person is and how you know them",
+      "Specific qualities or habits you admire",
+      "A real example of how they influenced you",
+      "Changes you made in yourself because of them"
+    ],
+    "Tell us about yourself and why you are applying for this scholarship.": [
+      "Brief academic and professional highlights",
+      "Key passion or problem area you care about",
+      "Why you need further study right now",
+      "How LPDP connects to your future contribution"
+    ],
+    "What specific problem in Indonesia do you want to solve after graduating?": [
+      "The concrete national or local issue and its root cause",
+      "Why this problem matters urgently today",
+      "Your realistic solution or contribution plan",
+      "Measurable impact you aim to create in 3–5 years"
+    ],
+    "Describe a leadership experience where you had to manage a conflict in your team.": [
+      "Context of the team goal and the disagreement",
+      "How you listened to both sides objectively",
+      "The compromise or decision you facilitated",
+      "Team outcome and your leadership takeaway"
+    ],
+    "Why did you choose your target university and program, and how does it align with your career plan?": [
+      "Specific courses, labs, or faculty that fit your goal",
+      "Skill gaps this program uniquely fills for you",
+      "Your short-term plan right after graduation",
+      "Long-term alignment with Indonesia's development"
+    ],
+    "Tell us about your biggest failure and what concrete lesson you took from it.": [
+      "What went wrong and your personal accountability",
+      "The immediate consequence of the mistake",
+      "Specific changes or habits you adopted afterward",
+      "Proof of how you applied that lesson later"
+    ],
+    "Walk me through your background and what makes you a strong fit for this role.": [
+      "Present focus and core strengths (relevant to role)",
+      "1–2 standout past achievements with impact",
+      "Why this specific company and position excite you",
+      "Value you can bring in the first 90 days"
+    ],
+    "Tell me about a time you disagreed with a teammate or manager. How did you handle it?": [
+      "Situation and the core point of disagreement",
+      "How you communicated respectfully with data",
+      "How you reached alignment or committed to a path",
+      "Final result and effect on the working relationship"
+    ],
+    "Describe a technical or analytical problem you solved from scratch.": [
+      "The problem scope, constraints, and stakes",
+      "How you diagnosed root causes or designed options",
+      "Implementation steps and trade-offs you made",
+      "Quantifiable result (speed, accuracy, or cost)"
+    ],
+    "How do you prioritize tasks when dealing with multiple tight deadlines?": [
+      "Your criteria (impact, urgency, dependencies)",
+      "How you communicate trade-offs to stakeholders",
+      "A brief real example where prioritization worked",
+      "How you protect quality under time pressure"
+    ],
+    "Where do you see yourself growing professionally in the next three years?": [
+      "Core skills or domain depth you want to master",
+      "Increasing scope of ownership or mentorship",
+      "How this role is the right platform for that growth",
+      "Long-term impact you want to deliver for the team"
+    ]
+  },
+  "mode_defaults": {
+    "IELTS Speaking Part 2": [
+      "Point & context — introduce the topic clearly",
+      "Key details — explain who, what, when, or how",
+      "Personal example — share one vivid story",
+      "Feelings & reflection — why it matters to you"
+    ],
+    "LPDP Scholarship Interview": [
+      "Background — your relevant track record",
+      "Problem — concrete gap or need in Indonesia",
+      "Plan — how your study equips you to act",
+      "Impact — realistic contribution after graduating"
+    ],
+    "English Job Interview": [
+      "Situation — brief context and stakes (S)",
+      "Task — your specific responsibility or goal (T)",
+      "Action — concrete steps you personally took (A)",
+      "Result — measurable outcome & lesson learned (R)"
+    ]
+  },
+  "fallback": [
+    "Point — state your main answer clearly",
+    "Reason — explain why you hold this view",
+    "Example — back it up with a real experience",
+    "Point — wrap up with a concise takeaway"
+  ]
+}
