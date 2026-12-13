@@ -3,7 +3,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from src.asr_engine import PauseEvent, TranscriptEvent
+from src.events import PauseEvent, TranscriptEvent
 
 LEXICAL_FILLERS = [
     "actually",

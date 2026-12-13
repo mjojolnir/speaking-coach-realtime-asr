@@ -1,8 +1,3 @@
+streamlit>=1.40.0
 faster-whisper
-sounddevice
 numpy
-torch
-torchaudio
-gradio
-jiwer
-nvidia-cublas-cu12; sys_platform == "linux"

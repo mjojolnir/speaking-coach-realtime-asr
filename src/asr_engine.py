@@ -8,7 +8,6 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
 from typing import Callable, Optional
 
 import numpy as np
@@ -16,24 +15,12 @@ import sounddevice as sd
 import torch  # Wajib sebelum faster_whisper agar DLL CUDA terbaca di Windows
 from faster_whisper import WhisperModel
 
+from src.events import PauseEvent, TranscriptEvent
+
 
 SAMPLE_RATE = 16000
 BLOCK_DURATION = 0.1  # 100 ms per blok audio
 BLOCK_SIZE = int(SAMPLE_RATE * BLOCK_DURATION)
-
-
-@dataclass
-class TranscriptEvent:
-    text: str
-    latency_ms: float
-    audio_duration_s: float
-    timestamp: float
-
-
-@dataclass
-class PauseEvent:
-    duration_s: float
-    timestamp: float
 
 
 def list_input_devices() -> list[dict]:
