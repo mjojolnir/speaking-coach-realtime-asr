@@ -6,6 +6,7 @@ the core fluency analysis (src/analyzer.py) and feedback engine (src/feedback.py
 
 from __future__ import annotations
 
+import base64
 import gc
 import hashlib
 import html
@@ -23,6 +24,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 from faster_whisper import WhisperModel
 from faster_whisper.audio import decode_audio
+from faster_whisper.vad import VadOptions, get_speech_timestamps
 
 from src.analyzer import LEXICAL_FILLERS, FluencyAnalyzer, SessionSummary, highlight_fillers_html
 from src.events import PauseEvent, TranscriptEvent
@@ -33,7 +35,34 @@ LONG_PAUSE_SECONDS = 1.5
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB guard for 2.7 GB Cloud RAM limit
 PROMPTS_PATH = Path("data/prompts.json")
 CUE_POINTS_PATH = Path("data/cue_points.json")
+APP_NAME = "Parla"
+APP_SUBTITLE = "Your private studio for fluency."
 ICON_PATH = Path("assets/icon.png")
+LOGO_CANDIDATES: tuple[Path, ...] = (
+    Path("assets/logo.webp"),
+    Path("assets/logo.png"),
+    Path("assets/logo.svg"),
+)
+DEMO_SAMPLES: dict[str, dict] = {
+    "ielts": {
+        "button_label": "📘 Demo IELTS (~32s)",
+        "path": Path("assets/demo_ielts_sample.mp3"),
+        "mode": "IELTS Speaking Part 2",
+        "prompt": "Describe a challenging project you worked on and how you overcame obstacles.",
+        "duration_label": "1 Menit (60s)",
+        "caption": "📘 Sample Demo IELTS aktif: audio sintetis en-US (~32 detik, 3 lexical fillers & 1 jeda panjang).",
+        "help": "Uji cepat mode IELTS Part 2 (~32s) dengan 3 lexical fillers & 1 jeda panjang.",
+    },
+    "lpdp": {
+        "button_label": "🎓 Demo LPDP (~1m 26s)",
+        "path": Path("assets/demo_lpdp_sample.mp3"),
+        "mode": "LPDP Scholarship Interview",
+        "prompt": "What specific problem in Indonesia do you want to solve after graduating?",
+        "duration_label": "1,5 Menit (90s)",
+        "caption": "🎓 Sample Demo LPDP aktif: audio sintetis en-US (~1m 26s, 4 lexical fillers & 2 jeda panjang).",
+        "help": "Uji mode wawancara beasiswa LPDP (~1m 26s) dengan 4 lexical fillers & 2 jeda panjang.",
+    },
+}
 
 DURATION_OPTIONS: list[tuple[str, int]] = [
     ("1 Menit (60s)", 60),
@@ -147,6 +176,31 @@ def decode_audio_bytes(audio_bytes: bytes, sampling_rate: int = SAMPLE_RATE) -> 
         return np.frombuffer(proc.stdout, dtype=np.float32).copy()
 
 
+def detect_vad_long_pauses(
+    audio: np.ndarray,
+    sampling_rate: int = SAMPLE_RATE,
+    min_pause_s: float = LONG_PAUSE_SECONDS,
+) -> list[float]:
+    """Measure true inter-speech silence gaps (>=1.5s) via Silero VAD timestamps."""
+    if len(audio) == 0:
+        return []
+    try:
+        speech_chunks = get_speech_timestamps(
+            audio,
+            vad_options=VadOptions(min_silence_duration_ms=400),
+            sampling_rate=sampling_rate,
+        )
+    except Exception:
+        return []
+
+    pauses: list[float] = []
+    for idx in range(1, len(speech_chunks)):
+        gap_s = (speech_chunks[idx]["start"] - speech_chunks[idx - 1]["end"]) / float(sampling_rate)
+        if gap_s >= min_pause_s:
+            pauses.append(float(gap_s))
+    return pauses
+
+
 def analyze_recording(
     audio_bytes: bytes,
     mode: str,
@@ -160,6 +214,8 @@ def analyze_recording(
     model = load_whisper_model()
     analyzer = FluencyAnalyzer()
     analyzer.start_session(mode=mode, prompt=prompt)
+
+    vad_pauses = detect_vad_long_pauses(audio, sampling_rate=SAMPLE_RATE, min_pause_s=LONG_PAUSE_SECONDS)
 
     t0 = time.perf_counter()
     segments_iter, _ = model.transcribe(
@@ -179,6 +235,7 @@ def analyze_recording(
     gc.collect()
 
     texts: list[str] = []
+    fallback_pauses: list[float] = []
     prev_end: Optional[float] = None
     for seg in segments:
         seg_text = seg.text.strip()
@@ -187,9 +244,12 @@ def analyze_recording(
         if prev_end is not None:
             gap_s = float(seg.start) - prev_end
             if gap_s >= LONG_PAUSE_SECONDS:
-                analyzer.add_pause(PauseEvent(duration_s=gap_s, timestamp=now))
+                fallback_pauses.append(gap_s)
         prev_end = float(seg.end)
         texts.append(seg_text)
+
+    for gap_s in (vad_pauses if vad_pauses else fallback_pauses):
+        analyzer.add_pause(PauseEvent(duration_s=gap_s, timestamp=now))
 
     combined_text = " ".join(texts).strip()
     if combined_text:
@@ -250,7 +310,7 @@ def build_export_text(summary: SessionSummary, feedback_items: list[dict], fmt: 
     )
     if fmt == "md":
         lines = [
-            "# English Speaking Coach — Session Report",
+            f"# {APP_NAME} — Session Report",
             "",
             f"- **Timestamp:** {summary.timestamp}",
             f"- **Mode:** {summary.mode}",
@@ -272,7 +332,7 @@ def build_export_text(summary: SessionSummary, feedback_items: list[dict], fmt: 
         ]
     else:
         lines = [
-            "ENGLISH SPEAKING COACH - SESSION REPORT",
+            f"{APP_NAME.upper()} - SESSION REPORT",
             "=" * 44,
             f"Timestamp     : {summary.timestamp}",
             f"Mode          : {summary.mode}",
@@ -295,25 +355,75 @@ def build_export_text(summary: SessionSummary, feedback_items: list[dict], fmt: 
     return "\n".join(lines) + "\n"
 
 
+@st.cache_data(show_spinner=False)
+def _encode_logo_file(path_str: str, mtime_ns: int) -> str:
+    """Encode logo bytes as a base64 data URI, keyed on file mtime so asset swaps refresh automatically."""
+    _ = mtime_ns
+    path = Path(path_str)
+    mime_map = {
+        ".png": "image/png",
+        ".svg": "image/svg+xml",
+        ".webp": "image/webp",
+    }
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    mime = mime_map.get(path.suffix.lower(), "image/png")
+    return f"data:{mime};base64,{encoded}"
+
+
+def _load_brand_logo_uri() -> Optional[str]:
+    """Auto-load custom logo from assets/logo.{webp,png,svg} if provided."""
+    for candidate in LOGO_CANDIDATES:
+        if candidate.exists():
+            try:
+                return _encode_logo_file(str(candidate), candidate.stat().st_mtime_ns)
+            except OSError:
+                continue
+    return None
+
+
+def _resolve_page_icon() -> str:
+    for candidate in (*LOGO_CANDIDATES, ICON_PATH):
+        if candidate.exists():
+            return str(candidate)
+    return "🎙️"
+
+
 def render_header_html() -> str:
-    return _compact_html(
+    logo_uri = _load_brand_logo_uri()
+    if logo_uri:
+        mark_html = (
+            f'<div class="sc-brand-mark is-img">'
+            f'<img src="{logo_uri}" alt="{html.escape(APP_NAME)} logo" class="sc-brand-logo-img" />'
+            f"</div>"
+        )
+    else:
+        # Minimal editorial cadence-wave emblem (auto-replaced when assets/logo.png is added)
+        mark_html = """
+        <div class="sc-brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="3.5" y="9" width="3" height="6" rx="1.5" fill="currentColor" opacity="0.55"></rect>
+            <rect x="8.5" y="4.5" width="3" height="15" rx="1.5" fill="currentColor"></rect>
+            <rect x="13.5" y="7" width="3" height="10" rx="1.5" fill="currentColor" opacity="0.85"></rect>
+            <rect x="18.5" y="10" width="2.5" height="4" rx="1.25" fill="currentColor" opacity="0.55"></rect>
+          </svg>
+        </div>
         """
+
+    return _compact_html(
+        f"""
         <div class="sc-header-brand-wrap">
-          <div class="sc-brand-mark" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="2" width="6" height="12" rx="3"></rect>
-              <path d="M5 10a7 7 0 0 0 14 0"></path>
-              <line x1="12" y1="17" x2="12" y2="22"></line>
-              <line x1="8" y1="22" x2="16" y2="22"></line>
-            </svg>
-          </div>
-          <div>
-            <div class="sc-brand-title">English Speaking Coach</div>
-            <div class="sc-brand-sub">IELTS Part 2, LPDP Scholarship, &amp; English Job Interview Practice</div>
+          {mark_html}
+          <div class="sc-brand-copy">
+            <div class="sc-brand-title">{html.escape(APP_NAME)}</div>
+            <div class="sc-brand-sub">{html.escape(APP_SUBTITLE)}</div>
           </div>
           <div class="sc-header-pills">
-            <span class="sc-pill sc-pill-green"><span class="sc-dot"></span>Whisper base.en &middot; CPU int8</span>
-            <span class="sc-pill sc-mono">Ideal: 120&ndash;150 WPM</span>
+            <span class="sc-status-chip sc-mono" title="Engine: Whisper base.en (CPU int8) · Target ideal 120–150 WPM">
+              <span class="sc-dot"></span>
+              <span>Local AI</span>
+              <span class="sc-chip-sep">&middot;</span>
+              <span>120&ndash;150 WPM</span>
+            </span>
           </div>
         </div>
         """
@@ -375,30 +485,65 @@ def render_cue_card_html(
     )
 
 
-def render_fillers_guide_html() -> str:
+def render_fillers_hover_term_html(label: str = "lexical fillers", align_right: bool = False) -> str:
     pills = "".join(
         f'<span class="sc-filler-tag sc-mono">{html.escape(word)}</span>'
         for word in LEXICAL_FILLERS
     )
+    popup_cls = "sc-term-popup sc-term-popup-right" if align_right else "sc-term-popup"
     return _compact_html(
         f"""
-        <div class="sc-guide-box">
-          <div class="sc-guide-desc">
-            <strong>Lexical fillers</strong> adalah kata atau frasa pengisi kebiasaan (<em>verbal crutches</em>) yang sering terucap saat berpikir tanpa menambah makna inti kalimat.
-          </div>
-          <div class="sc-guide-sub">7 kata/frasa yang otomatis dideteksi &amp; di-highlight:</div>
-          <div class="sc-filler-pills" style="margin:6px 0 10px 0;">{pills}</div>
-          <div class="sc-guide-note">
-            Catatan: suara jeda akustik seperti <em>"um"</em> atau <em>"uh"</em> biasanya dinormalisasi keluar oleh Whisper, sehingga keraguan diukur melalui <strong>Long Pauses (&ge; 1,5 detik)</strong>.
-          </div>
+        <span class="sc-term-tip" tabindex="0">
+          <span class="sc-term-text">{html.escape(label)}</span><span class="sc-term-q" aria-hidden="true">?</span>
+          <span class="{popup_cls}" role="tooltip">
+            <span class="sc-term-title">Apa itu Lexical Fillers?</span>
+            <span class="sc-term-body">Kata atau frasa pengisi kebiasaan (<em>verbal crutches</em>) yang sering terucap saat berpikir tanpa menambah makna inti. 7 frasa yang otomatis di-highlight:</span>
+            <span class="sc-filler-pills">{pills}</span>
+            <span class="sc-term-foot">Suara jeda seperti &ldquo;um&rdquo;/&ldquo;uh&rdquo; diukur lewat <strong>Long Pauses (&ge;1,5s)</strong>.</span>
+          </span>
+        </span>
+        """
+    )
+
+
+def render_transcript_heading_html() -> str:
+    return _compact_html(
+        f"""
+        <div class="sc-tr-heading">
+          <span class="sc-tr-title">Transcript</span>
+          <span class="sc-tr-sub">({render_fillers_hover_term_html("lexical fillers")} di-highlight)</span>
+        </div>
+        """
+    )
+
+
+def render_mic_hint_line_html() -> str:
+    return _compact_html(
+        """
+        <div class="sc-rec-hint-line">
+          <span>Klik tombol mikrofon merah untuk mulai berbicara, lalu klik Stop untuk analisis otomatis.</span>
+          <span class="sc-term-tip" tabindex="0">
+            <span class="sc-term-text">Salah mikrofon</span><span class="sc-term-q" aria-hidden="true">?</span>
+            <span class="sc-term-popup sc-term-popup-right" role="tooltip">
+              <span class="sc-term-title">Cara Ganti Mikrofon di Browser</span>
+              <span class="sc-term-body">Perekam web menggunakan mikrofon default yang dipilih di browser:</span>
+              <ol class="sc-mic-steps">
+                <li>Klik ikon <strong>pengaturan situs / gembok</strong> di kiri address bar.</li>
+                <li>Pada bagian <strong>Microphone</strong>, pilih perangkat (Headset / Mic USB).</li>
+                <li>Tekan <strong>F5</strong> untuk muat ulang, lalu klik tombol mikrofon merah.</li>
+              </ol>
+              <span class="sc-term-foot">Atau pilih mode <strong>Upload Audio</strong> jika ingin menganalisis rekaman dari HP.</span>
+            </span>
+          </span>
         </div>
         """
     )
 
 
 def render_quick_flow_html() -> str:
+    fillers_tip = render_fillers_hover_term_html("7 lexical fillers", align_right=True)
     return _compact_html(
-        """
+        f"""
         <div class="sc-quick-flow">
           <div class="sc-qf-step">
             <span class="sc-qf-num sc-mono">1</span>
@@ -418,12 +563,123 @@ def render_quick_flow_html() -> str:
             <span class="sc-qf-num sc-mono">3</span>
             <div>
               <div class="sc-qf-title">Evaluasi Instan</div>
-              <div class="sc-qf-desc">Lihat tempo WPM (120&ndash;150), highlight 7 lexical fillers, long pauses, &amp; feedback.</div>
+              <div class="sc-qf-desc">Lihat tempo WPM (120&ndash;150), highlight {fillers_tip}, long pauses, &amp; feedback.</div>
             </div>
           </div>
         </div>
         """
     )
+
+
+def render_copy_button_component_html(text: str, theme_mode: str) -> str:
+    """Minimalistic 1-click inline Copy pill (zero popover, zero server rerun)."""
+    if theme_mode == "dark":
+        bg, border, ink, hover_bg, hover_border, hover_ink, ok_bg, ok_ink, ok_border = (
+            "#1e1813", "#3b2f25", "#b7a390",
+            "#3a2a16", "#e0a85c", "#f0c98a",
+            "rgba(124, 192, 141, 0.18)", "#9be0ac", "rgba(124, 192, 141, 0.34)",
+        )
+    else:
+        bg, border, ink, hover_bg, hover_border, hover_ink, ok_bg, ok_ink, ok_border = (
+            "#fbf7ed", "#ddd1be", "#6f5748",
+            "#f4e1be", "#c6863a", "#6b4413",
+            "rgba(63, 122, 79, 0.14)", "#245733", "rgba(63, 122, 79, 0.32)",
+        )
+    safe_json = json.dumps(text).replace("</", "<\\/")
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  html, body {{
+    background: transparent;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    height: 34px;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }}
+  button {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid {border};
+    background: {bg};
+    color: {ink};
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }}
+  button:hover {{
+    background: {hover_bg};
+    border-color: {hover_border};
+    color: {hover_ink};
+  }}
+  button.copied {{
+    background: {ok_bg};
+    border-color: {ok_border};
+    color: {ok_ink};
+  }}
+</style>
+</head>
+<body>
+  <button type="button" id="copyBtn" title="Salin transkrip ke clipboard">
+    <svg id="copyIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+    </svg>
+    <span id="copyLabel">Salin</span>
+  </button>
+<script>
+(() => {{
+  const payload = {safe_json};
+  const btn = document.getElementById("copyBtn");
+  const label = document.getElementById("copyLabel");
+  let resetId = null;
+
+  function markCopied() {{
+    btn.classList.add("copied");
+    label.textContent = "Tersalin";
+    if (resetId) clearTimeout(resetId);
+    resetId = setTimeout(() => {{
+      btn.classList.remove("copied");
+      label.textContent = "Salin";
+    }}, 1800);
+  }}
+
+  function fallbackCopy(str) {{
+    const ta = document.createElement("textarea");
+    ta.value = str;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try {{
+      document.execCommand("copy");
+      markCopied();
+    }} catch (_) {{}}
+    document.body.removeChild(ta);
+  }}
+
+  btn.addEventListener("click", () => {{
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(payload).then(markCopied).catch(() => fallbackCopy(payload));
+    }} else {{
+      fallbackCopy(payload);
+    }}
+  }});
+}})();
+</script>
+</body>
+</html>"""
 
 
 def render_prep_timer_component_html(theme_mode: str) -> str:
@@ -588,13 +844,14 @@ def render_prep_timer_component_html(theme_mode: str) -> str:
     <div class="left">
       <span class="badge">Prep Timer</span>
       <span class="time" id="display">01:00</span>
-      <span class="status" id="status">Susun ide sebelum merekam</span>
+      <span class="status" id="status">Siap menyusun ide</span>
     </div>
     <div class="controls">
       <button type="button" class="preset" data-sec="30">30s</button>
       <button type="button" class="preset active" data-sec="60">60s</button>
       <button type="button" class="primary" id="toggleBtn">Start</button>
       <button type="button" id="resetBtn">Reset</button>
+      <button type="button" id="soundBtn" title="Alarm aktif (klik untuk mute / tes bunyi)" aria-label="Toggle prep timer alarm">🔔</button>
     </div>
     <div class="bar-track"><div class="bar-fill" id="bar"></div></div>
   </div>
@@ -603,12 +860,15 @@ def render_prep_timer_component_html(theme_mode: str) -> str:
   let totalSec = 60;
   let remaining = 60;
   let timerId = null;
+  let muted = false;
+  let audioCtx = null;
 
   const card = document.getElementById("card");
   const display = document.getElementById("display");
   const statusEl = document.getElementById("status");
   const toggleBtn = document.getElementById("toggleBtn");
   const resetBtn = document.getElementById("resetBtn");
+  const soundBtn = document.getElementById("soundBtn");
   const bar = document.getElementById("bar");
   const presets = Array.from(document.querySelectorAll("button.preset"));
 
@@ -619,46 +879,72 @@ def render_prep_timer_component_html(theme_mode: str) -> str:
     return m + ":" + r;
   }}
 
-  function playChime() {{
+  function unlockAudio() {{
     try {{
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      const ctx = new Ctx();
-      const now = ctx.currentTime;
-      [523.25, 659.25].forEach((freq, idx) => {{
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
-        gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.14 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.28);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(now + idx * 0.14);
-        osc.stop(now + idx * 0.14 + 0.30);
-      }});
-    }} catch (_) {{}}
+      if (!Ctx) return null;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") {{
+        audioCtx.resume().catch(() => {{}});
+      }}
+      return audioCtx;
+    }} catch (_) {{
+      return null;
+    }}
+  }}
+
+  function playNotes(notes) {{
+    if (muted) return;
+    const ctx = unlockAudio();
+    if (!ctx) return;
+    const base = ctx.currentTime;
+    notes.forEach(([freq, offset, dur, peak]) => {{
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, base + offset);
+      gain.gain.setValueAtTime(0.0001, base + offset);
+      gain.gain.exponentialRampToValueAtTime(peak, base + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, base + offset + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(base + offset);
+      osc.stop(base + offset + dur + 0.03);
+    }});
+  }}
+
+  function playWarningTick() {{
+    playNotes([[587.33, 0.0, 0.22, 0.14]]);
+  }}
+
+  function playAlarmChime() {{
+    playNotes([
+      [523.25, 0.0, 0.30, 0.22],
+      [659.25, 0.18, 0.32, 0.24],
+      [783.99, 0.36, 0.45, 0.25],
+    ]);
   }}
 
   function render() {{
     display.textContent = fmt(remaining);
     const pct = totalSec > 0 ? (remaining / totalSec) * 100 : 0;
     bar.style.width = pct.toFixed(1) + "%";
+    soundBtn.textContent = muted ? "🔇" : "🔔";
+    soundBtn.title = muted ? "Alarm nonaktif (klik untuk aktifkan & tes bunyi)" : "Alarm aktif (klik untuk matikan)";
     card.classList.remove("is-warn", "is-done");
     if (remaining <= 0) {{
       card.classList.add("is-done");
-      statusEl.textContent = "Waktu persiapan selesai — mulai rekam!";
+      statusEl.textContent = "Waktu habis — mulai rekam!";
       toggleBtn.textContent = "Start";
     }} else if (timerId && remaining <= 10) {{
       card.classList.add("is-warn");
-      statusEl.textContent = "10 detik terakhir — bersiap bicara";
+      statusEl.textContent = "10d lagi — bersiap!";
       toggleBtn.textContent = "Pause";
     }} else if (timerId) {{
-      statusEl.textContent = "Menyusun poin jawaban...";
+      statusEl.textContent = "Menyusun ide...";
       toggleBtn.textContent = "Pause";
     }} else {{
-      statusEl.textContent = remaining < totalSec ? "Dijeda" : "Susun ide sebelum merekam";
+      statusEl.textContent = remaining < totalSec ? "Dijeda" : "Siap menyusun ide";
       toggleBtn.textContent = "Start";
     }}
   }}
@@ -671,6 +957,8 @@ def render_prep_timer_component_html(theme_mode: str) -> str:
   }}
 
   toggleBtn.addEventListener("click", () => {{
+    // Unlock Web Audio inside direct click gesture so completion alarm is never blocked
+    unlockAudio();
     if (timerId) {{
       stopTimer();
       render();
@@ -679,9 +967,12 @@ def render_prep_timer_component_html(theme_mode: str) -> str:
     if (remaining <= 0) remaining = totalSec;
     timerId = setInterval(() => {{
       remaining = Math.max(0, remaining - 1);
+      if (remaining === 10) {{
+        playWarningTick();
+      }}
       if (remaining <= 0) {{
         stopTimer();
-        playChime();
+        playAlarmChime();
       }}
       render();
     }}, 1000);
@@ -691,6 +982,15 @@ def render_prep_timer_component_html(theme_mode: str) -> str:
   resetBtn.addEventListener("click", () => {{
     stopTimer();
     remaining = totalSec;
+    render();
+  }});
+
+  soundBtn.addEventListener("click", () => {{
+    muted = !muted;
+    if (!muted) {{
+      unlockAudio();
+      playNotes([[659.25, 0.0, 0.18, 0.14]]);
+    }}
     render();
   }});
 
@@ -735,6 +1035,29 @@ def render_metrics_hud_html(summary: SessionSummary, target_s: int) -> str:
 
     safe_target = max(1, int(target_s))
     progress_pct = min(100.0, (summary.elapsed_seconds / safe_target) * 100.0)
+    duration_ratio = summary.elapsed_seconds / float(safe_target)
+
+    if summary.total_words == 0:
+        dur_badge_html = ""
+        progress_color = "var(--sc-muted)"
+    elif duration_ratio < 0.60:
+        dur_badge_html = (
+            '<span class="sc-chip" style="color:var(--sc-amber-ink); background:var(--sc-amber-soft);">'
+            "Terlalu Singkat</span>"
+        )
+        progress_color = "var(--sc-amber)"
+    elif duration_ratio <= 1.15:
+        dur_badge_html = (
+            '<span class="sc-chip" style="color:var(--sc-green); background:var(--sc-green-soft);">'
+            "Durasi Pas</span>"
+        )
+        progress_color = "var(--sc-green)"
+    else:
+        dur_badge_html = (
+            '<span class="sc-chip" style="color:var(--sc-amber-ink); background:var(--sc-amber-soft);">'
+            "Melewati Target</span>"
+        )
+        progress_color = "var(--sc-amber)"
 
     marker_html = ""
     if summary.total_words > 0:
@@ -767,6 +1090,7 @@ def render_metrics_hud_html(summary: SessionSummary, target_s: int) -> str:
                 <span class="sc-done-badge">ANALYZED</span>
                 <span class="sc-timer-val sc-mono">{format_time(summary.elapsed_seconds)}</span>
                 <span class="sc-timer-sub sc-mono">/ {format_time(safe_target)}</span>
+                {dur_badge_html}
               </div>
               <div class="sc-status-meta sc-mono">
                 <span>ASR CPU Time: <strong>{summary.avg_latency_ms:.0f} ms</strong></span>
@@ -774,7 +1098,7 @@ def render_metrics_hud_html(summary: SessionSummary, target_s: int) -> str:
               </div>
             </div>
             <div class="sc-progress-track">
-              <div class="sc-progress-fill" style="width:{progress_pct:.1f}%;"></div>
+              <div class="sc-progress-fill" style="width:{progress_pct:.1f}%; background:{progress_color};"></div>
             </div>
           </div>
           <div class="sc-metric-card">
@@ -1004,6 +1328,15 @@ def build_theme_css(theme_mode: str) -> str:
     if theme_mode == "dark":
         tokens = """
         :root {
+          color-scheme: dark;
+          --background-color: #14100c;
+          --secondary-background-color: #272019;
+          --text-color: #f4eadb;
+          --primary-color: #ff5c48;
+          --st-background-color: #14100c;
+          --st-secondary-background-color: #272019;
+          --st-text-color: #f4eadb;
+          --st-primary-color: #ff5c48;
           --sc-canvas: #14100c;
           --sc-surface: #1e1813;
           --sc-raised: #272019;
@@ -1038,6 +1371,15 @@ def build_theme_css(theme_mode: str) -> str:
     else:
         tokens = """
         :root {
+          color-scheme: light;
+          --background-color: #f6efe2;
+          --secondary-background-color: #fffdf9;
+          --text-color: #2e1b10;
+          --primary-color: #d8291b;
+          --st-background-color: #f6efe2;
+          --st-secondary-background-color: #fffdf9;
+          --st-text-color: #2e1b10;
+          --st-primary-color: #d8291b;
           --sc-canvas: #f6efe2;
           --sc-surface: #fbf7ed;
           --sc-raised: #fffdf9;
@@ -1104,6 +1446,39 @@ def build_theme_css(theme_mode: str) -> str:
       stroke: var(--sc-muted) !important;
     }
 
+    /* Fix hover tooltip bubble contrast in both Light and Dark modes (Practice Options ? icons, etc.) */
+    [data-testid="stTooltipContent"],
+    [data-testid="stTooltipContent"] > div,
+    div[data-baseweb="tooltip"],
+    div[data-baseweb="tooltip"] > div {
+      background-color: var(--sc-raised) !important;
+      color: var(--sc-ink) !important;
+      border-color: var(--sc-line) !important;
+    }
+
+    [data-testid="stTooltipContent"] {
+      border: 1px solid var(--sc-line) !important;
+      border-radius: 12px !important;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16) !important;
+    }
+
+    [data-testid="stTooltipContent"] p,
+    [data-testid="stTooltipContent"] span,
+    [data-testid="stTooltipContent"] div,
+    div[data-baseweb="tooltip"] p,
+    div[data-baseweb="tooltip"] span,
+    div[data-baseweb="tooltip"] div {
+      color: var(--sc-ink) !important;
+    }
+
+    .stCheckbox label:has(input:not(:checked)) > span:first-child,
+    [data-testid="stCheckbox"] label:has(input:not(:checked)) > span:first-child,
+    .stRadio label:has(input:not(:checked)) > div:first-child,
+    [data-testid="stRadio"] label:has(input:not(:checked)) > div:first-child {
+      background-color: var(--sc-raised) !important;
+      border: 1.5px solid var(--sc-line) !important;
+    }
+
     [data-testid="stMetric"] {
       background: var(--sc-raised) !important;
       border: 1px solid var(--sc-line) !important;
@@ -1120,24 +1495,92 @@ def build_theme_css(theme_mode: str) -> str:
       color: var(--sc-ink) !important;
     }
 
-    [data-testid="stSelectbox"] [data-baseweb="select"],
-    [data-testid="stSelectbox"] [data-baseweb="select"] > div,
-    [data-testid="stSelectbox"] [data-baseweb="select"] > div > div {
+    /* Opacity-only fade hides Popper's 1-frame (0,0) measure without ever touching transform */
+    @keyframes sc-dropdown-in {
+      0% { opacity: 0; }
+      22% { opacity: 0; }
+      100% { opacity: 1; }
+    }
+
+    /* Override BOTH React Aria (Streamlit 1.65+) and BaseWeb Selectbox + Textarea inputs */
+    .stSelectbox > div:last-child,
+    .stSelectbox > div:last-child > div,
+    .stSelectbox [role="combobox"],
+    .stSelectbox [role="combobox"] > div,
+    [data-testid="stSelectbox"] > div:last-child,
+    [data-testid="stSelectbox"] > div:last-child > div,
+    [data-testid="stSelectbox"] [role="combobox"],
+    .stSelectbox div[data-baseweb="select"],
+    .stSelectbox div[data-baseweb="select"] > div,
+    div[data-baseweb="select"],
+    div[data-baseweb="select"] > div {
       background-color: var(--sc-raised) !important;
       color: var(--sc-ink) !important;
       border-color: var(--sc-line) !important;
       border-radius: 12px !important;
     }
 
-    [data-testid="stSelectbox"] [data-baseweb="select"] span,
-    [data-testid="stSelectbox"] [data-baseweb="select"] div,
-    [data-testid="stSelectbox"] [data-baseweb="select"] input {
+    .stSelectbox > div:last-child,
+    [data-testid="stSelectbox"] > div:last-child {
+      border: 1px solid var(--sc-line) !important;
+      box-shadow: var(--sc-card-shadow) !important;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease !important;
+    }
+
+    .stSelectbox > div:last-child:hover,
+    [data-testid="stSelectbox"] > div:last-child:hover {
+      border-color: var(--sc-amber) !important;
+    }
+
+    .stSelectbox > div:last-child:focus-within,
+    [data-testid="stSelectbox"] > div:last-child:focus-within {
+      border-color: var(--sc-brand-deep) !important;
+      box-shadow: 0 0 0 2px var(--sc-brand-soft) !important;
+    }
+
+    .stSelectbox > div:last-child > div,
+    .stSelectbox [role="combobox"],
+    .stSelectbox button,
+    .stSelectbox input,
+    .stSelectbox span,
+    [data-testid="stSelectbox"] button,
+    [data-testid="stSelectbox"] input,
+    [data-testid="stSelectbox"] span,
+    div[data-baseweb="select"] span,
+    div[data-baseweb="select"] div,
+    div[data-baseweb="select"] input {
+      color: var(--sc-ink) !important;
+      -webkit-text-fill-color: var(--sc-ink) !important;
+      background-color: transparent !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+    }
+
+    .stSelectbox svg,
+    [data-testid="stSelectbox"] svg,
+    div[data-baseweb="select"] svg {
+      color: var(--sc-muted) !important;
+      fill: var(--sc-muted) !important;
+      transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), color 0.16s ease !important;
+    }
+
+    .stSelectbox [aria-expanded="true"] svg,
+    [data-testid="stSelectbox"] [aria-expanded="true"] svg,
+    .stSelectbox:has([aria-expanded="true"]) svg {
+      transform: rotate(180deg) !important;
       color: var(--sc-ink) !important;
     }
 
-    [data-testid="stSelectbox"] [data-baseweb="select"] svg {
-      color: var(--sc-muted) !important;
-      fill: var(--sc-muted) !important;
+    div[data-baseweb="textarea"],
+    div[data-baseweb="base-input"],
+    div[data-baseweb="input"],
+    .stTextArea > div,
+    .stTextArea [data-baseweb="textarea"],
+    .stTextArea [data-baseweb="base-input"] {
+      background-color: var(--sc-raised) !important;
+      border-color: var(--sc-line) !important;
+      border-radius: 12px !important;
+      box-shadow: none !important;
     }
 
     .stTextArea textarea,
@@ -1147,6 +1590,7 @@ def build_theme_css(theme_mode: str) -> str:
       caret-color: var(--sc-ink) !important;
       border: 1px solid var(--sc-line) !important;
       border-radius: 12px !important;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease !important;
     }
 
     .stTextArea textarea::placeholder,
@@ -1155,22 +1599,90 @@ def build_theme_css(theme_mode: str) -> str:
       opacity: 0.80 !important;
     }
 
-    div[data-baseweb="popover"] ul,
-    div[data-baseweb="menu"],
+    /* Clean single-border dropdown popups — opacity-only entrance never conflicts with Popper coordinates */
+    div[data-baseweb="popover"],
     [data-testid="stPopoverBody"] {
       background-color: var(--sc-raised) !important;
       color: var(--sc-ink) !important;
       border: 1px solid var(--sc-line) !important;
       border-radius: 14px !important;
+      box-shadow: 0 10px 28px rgba(46, 27, 16, 0.14) !important;
+      overflow: hidden !important;
+      animation: sc-dropdown-in 0.16s ease-out !important;
     }
 
-    div[data-baseweb="menu"] li {
+    div[data-baseweb="popover"] > div,
+    [data-testid="stPopoverBody"] > div,
+    [data-testid="stSelectboxVirtualDropdown"],
+    [role="listbox"],
+    [role="listbox"] > div,
+    div[data-baseweb="popover"] ul,
+    div[data-baseweb="menu"],
+    ul[role="listbox"] {
+      background-color: var(--sc-raised) !important;
       color: var(--sc-ink) !important;
+      border: none !important;
+      box-shadow: none !important;
+      border-radius: 12px !important;
     }
 
-    div[data-baseweb="menu"] li:hover {
+    [role="option"],
+    div[data-baseweb="menu"] li,
+    ul[role="listbox"] li[role="option"] {
+      background-color: transparent !important;
+      color: var(--sc-ink) !important;
+      border-radius: 8px !important;
+      transition: background-color 0.15s ease, color 0.15s ease, padding-left 0.15s ease !important;
+    }
+
+    [role="option"]:hover,
+    [role="option"][aria-selected="true"],
+    [role="option"][data-focused="true"],
+    div[data-baseweb="menu"] li:hover,
+    ul[role="listbox"] li[role="option"]:hover,
+    ul[role="listbox"] li[aria-selected="true"] {
       background-color: var(--sc-amber-soft) !important;
       color: var(--sc-amber-ink) !important;
+    }
+
+    /* Compact danger-hover icon button for single-session delete */
+    .st-key-delete_session_wrap [data-testid="stPopover"] {
+      display: flex !important;
+      justify-content: flex-end !important;
+    }
+
+    .st-key-delete_session_wrap [data-testid="stPopover"] button {
+      width: 40px !important;
+      height: 40px !important;
+      min-width: 40px !important;
+      min-height: 40px !important;
+      padding: 0 !important;
+      border-radius: 12px !important;
+      background-color: var(--sc-raised) !important;
+      border: 1px solid var(--sc-line) !important;
+      color: var(--sc-muted) !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease !important;
+    }
+
+    .st-key-delete_session_wrap [data-testid="stPopover"] button svg {
+      display: none !important;
+    }
+
+    .st-key-delete_session_wrap [data-testid="stPopover"] button:hover {
+      background-color: var(--sc-danger-soft) !important;
+      border-color: var(--sc-danger) !important;
+      color: var(--sc-danger) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      div[data-baseweb="popover"],
+      [data-testid="stPopoverBody"] {
+        animation: none !important;
+      }
     }
 
     .stButton button,
@@ -1255,6 +1767,174 @@ def build_theme_css(theme_mode: str) -> str:
       color: var(--sc-muted) !important;
     }
 
+    /* Compact circular icon-only Light/Dark toggle in header */
+    .st-key-theme_toggle_btn {
+      display: flex !important;
+      justify-content: flex-end !important;
+    }
+
+    .st-key-theme_toggle_btn button {
+      width: 42px !important;
+      height: 42px !important;
+      min-width: 42px !important;
+      min-height: 42px !important;
+      padding: 0 !important;
+      border-radius: 999px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      font-size: 1.05rem !important;
+      line-height: 1 !important;
+    }
+
+    /* Enlarged, high-contrast Microphone Record button & clean recorder bar */
+    [data-testid="stAudioInput"],
+    [data-testid="stAudioInput"] > div {
+      overflow: visible !important;
+    }
+
+    [data-testid="stAudioInputWave"],
+    [data-testid="stAudioInput"] > div:last-child {
+      background-color: var(--sc-raised) !important;
+      border: 1.5px solid var(--sc-line) !important;
+      border-radius: 16px !important;
+      min-height: 68px !important;
+      padding: 8px 14px !important;
+      box-shadow: var(--sc-card-shadow) !important;
+      color: var(--sc-ink) !important;
+      overflow: visible !important;
+    }
+
+    /* Exact match ONLY Record & Stop buttons so Download/Clear recording icons never turn into giant red circles */
+    [data-testid="stAudioInput"] button[aria-label="Record"],
+    [data-testid="stAudioInput"] button[title="Record"],
+    [data-testid="stAudioInput"] button[aria-label="Start recording"],
+    [data-testid="stAudioInput"] button[title="Start recording"] {
+      min-width: 44px !important;
+      min-height: 44px !important;
+      width: 44px !important;
+      height: 44px !important;
+      border-radius: 999px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      background-color: var(--sc-brand) !important;
+      border: 2px solid var(--sc-brand) !important;
+      color: #ffffff !important;
+      box-shadow: 0 3px 12px rgba(216, 41, 27, 0.30) !important;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
+    }
+
+    [data-testid="stAudioInput"] button[aria-label="Record"]:hover,
+    [data-testid="stAudioInput"] button[title="Record"]:hover,
+    [data-testid="stAudioInput"] button[aria-label="Start recording"]:hover,
+    [data-testid="stAudioInput"] button[title="Start recording"]:hover {
+      background-color: var(--sc-brand-deep) !important;
+      border-color: var(--sc-brand-deep) !important;
+      transform: scale(1.06) !important;
+    }
+
+    [data-testid="stAudioInput"] button[aria-label="Record"] svg,
+    [data-testid="stAudioInput"] button[title="Record"] svg,
+    [data-testid="stAudioInput"] button[aria-label="Start recording"] svg,
+    [data-testid="stAudioInput"] button[title="Start recording"] svg {
+      width: 22px !important;
+      height: 22px !important;
+      color: #ffffff !important;
+      fill: #ffffff !important;
+    }
+
+    [data-testid="stAudioInput"] button[aria-label="Stop"],
+    [data-testid="stAudioInput"] button[title="Stop"],
+    [data-testid="stAudioInput"] button[aria-label="Stop recording"],
+    [data-testid="stAudioInput"] button[title="Stop recording"] {
+      min-width: 44px !important;
+      min-height: 44px !important;
+      width: 44px !important;
+      height: 44px !important;
+      border-radius: 999px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      background-color: var(--sc-brand-deep) !important;
+      border: 2px solid var(--sc-brand-deep) !important;
+      color: #ffffff !important;
+    }
+
+    [data-testid="stAudioInput"] button[aria-label="Stop"] svg,
+    [data-testid="stAudioInput"] button[title="Stop"] svg,
+    [data-testid="stAudioInput"] button[aria-label="Stop recording"] svg,
+    [data-testid="stAudioInput"] button[title="Stop recording"] svg {
+      width: 20px !important;
+      height: 20px !important;
+      color: #ffffff !important;
+      fill: #ffffff !important;
+    }
+
+    /* Make Play / Pause & secondary audio controls clearly visible in Light Mode */
+    [data-testid="stAudioInput"] button:not([aria-label="Record"]):not([title="Record"]):not([aria-label="Start recording"]):not([title="Start recording"]):not([aria-label="Stop"]):not([title="Stop"]):not([aria-label="Stop recording"]):not([title="Stop recording"]) {
+      background-color: transparent !important;
+      color: var(--sc-ink) !important;
+    }
+
+    [data-testid="stAudioInput"] button:not([aria-label="Record"]):not([title="Record"]):not([aria-label="Start recording"]):not([title="Start recording"]):not([aria-label="Stop"]):not([title="Stop"]):not([aria-label="Stop recording"]):not([title="Stop recording"]) svg {
+      color: var(--sc-ink) !important;
+      fill: var(--sc-ink) !important;
+      stroke: var(--sc-ink) !important;
+    }
+
+    /* Keep top-right Download / Clear action toolbar compact, themed, and unclipped */
+    [data-testid="stAudioInputActionButtons"] {
+      background-color: var(--sc-surface) !important;
+      border: 1px solid var(--sc-line) !important;
+      border-radius: 10px !important;
+      padding: 2px 4px !important;
+      gap: 2px !important;
+      top: -14px !important;
+      right: 10px !important;
+      z-index: 5 !important;
+    }
+
+    [data-testid="stAudioInputActionButtons"] button {
+      width: 26px !important;
+      height: 26px !important;
+      min-width: 26px !important;
+      min-height: 26px !important;
+      padding: 0 !important;
+      border-radius: 8px !important;
+      background-color: transparent !important;
+      border: none !important;
+      box-shadow: none !important;
+      color: var(--sc-muted) !important;
+    }
+
+    [data-testid="stAudioInputActionButtons"] button:hover {
+      background-color: var(--sc-amber-soft) !important;
+      color: var(--sc-amber-ink) !important;
+    }
+
+    [data-testid="stAudioInputActionButtons"] button svg {
+      width: 15px !important;
+      height: 15px !important;
+      color: currentColor !important;
+      fill: currentColor !important;
+    }
+
+    /* Fix stopwatch 00:00 dark box contrast in both Light and Dark modes */
+    [data-testid="stAudioInputWaveformTimeCode"],
+    [data-testid="stAudioInput"] [data-testid*="TimeCode"],
+    [data-testid="stAudioInput"] time {
+      background: transparent !important;
+      background-color: transparent !important;
+      color: var(--sc-ink) !important;
+      font-weight: 700 !important;
+    }
+
+    [data-testid="stAudioInput"] span {
+      color: var(--sc-ink) !important;
+      font-weight: 600 !important;
+    }
+
     .stButton button[kind="primary"],
     button[data-testid="stBaseButton-primary"] {
       background-color: var(--sc-brand) !important;
@@ -1306,38 +1986,57 @@ def build_theme_css(theme_mode: str) -> str:
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 12px;
-      padding: 14px 18px;
-      border-radius: 16px;
-      border: 1px solid var(--sc-line);
-      background: var(--sc-raised);
-      box-shadow: var(--sc-card-shadow);
+      gap: 14px;
+      padding: 4px 2px 10px 2px;
     }
 
     .sc-brand-mark {
-      width: 40px;
-      height: 40px;
+      width: 44px;
+      height: 44px;
       border-radius: 12px;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--sc-brand-soft);
+      background: linear-gradient(135deg, var(--sc-amber-soft), var(--sc-brand-soft));
       border: 1px solid var(--sc-line);
-      color: var(--sc-brand-deep);
+      color: var(--sc-ink);
       flex-shrink: 0;
+      overflow: hidden;
+    }
+
+    .sc-brand-mark.is-img {
+      background: #2e190e;
+      border: 1px solid var(--sc-line);
+      padding: 0;
+      box-shadow: 0 2px 8px rgba(46, 27, 16, 0.14);
+    }
+
+    .sc-brand-logo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transform: scale(1.30);
+    }
+
+    .sc-brand-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
     }
 
     .sc-brand-title {
-      font-size: 1.2rem;
-      font-weight: 700;
+      font-size: 1.44rem;
+      font-weight: 800;
+      letter-spacing: -0.025em;
       color: var(--sc-ink);
-      line-height: 1.2;
+      line-height: 1.12;
     }
 
     .sc-brand-sub {
-      font-size: 0.84rem;
+      font-size: 0.85rem;
       color: var(--sc-muted);
-      margin-top: 2px;
+      letter-spacing: 0.005em;
     }
 
     .sc-header-pills {
@@ -1348,23 +2047,25 @@ def build_theme_css(theme_mode: str) -> str:
       margin-left: auto;
     }
 
-    .sc-pill {
+    .sc-status-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
+      gap: 7px;
+      padding: 5px 12px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       font-weight: 600;
       border: 1px solid var(--sc-line);
-      background: var(--sc-surface);
+      background: var(--sc-raised);
       color: var(--sc-muted);
     }
 
-    .sc-pill-green {
-      background: var(--sc-green-soft);
+    .sc-status-chip .sc-dot {
       color: var(--sc-green);
-      border-color: var(--sc-green-border);
+    }
+
+    .sc-chip-sep {
+      opacity: 0.45;
     }
 
     .sc-dot {
@@ -1474,6 +2175,135 @@ def build_theme_css(theme_mode: str) -> str:
       line-height: 1.45;
     }
 
+    .sc-tr-heading {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 4px 0 8px 0;
+    }
+
+    .sc-tr-title {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--sc-ink);
+      letter-spacing: -0.015em;
+    }
+
+    .sc-tr-sub {
+      font-size: 0.96rem;
+      font-style: italic;
+      color: var(--sc-muted);
+    }
+
+    .sc-term-tip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: help;
+      font-style: normal;
+      font-weight: 600;
+      color: var(--sc-amber-ink);
+      border-bottom: 1.5px dotted var(--sc-amber);
+      padding-bottom: 1px;
+    }
+
+    .sc-term-q {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--sc-amber-soft);
+      color: var(--sc-amber-ink);
+      border: 1px solid var(--sc-amber-border);
+      line-height: 1;
+    }
+
+    .sc-term-popup {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 10px);
+      width: 320px;
+      max-width: 82vw;
+      padding: 13px 15px;
+      border-radius: 14px;
+      border: 1px solid var(--sc-line);
+      background: var(--sc-raised);
+      color: var(--sc-ink);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+      z-index: 9999;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(4px);
+      transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 0.82rem;
+      font-weight: 400;
+      line-height: 1.48;
+      text-align: left;
+    }
+
+    .sc-term-popup-right {
+      left: auto;
+      right: 0;
+    }
+
+    .sc-term-tip:hover .sc-term-popup,
+    .sc-term-tip:focus .sc-term-popup,
+    .sc-term-tip:focus-within .sc-term-popup {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .sc-term-title {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--sc-ink);
+    }
+
+    .sc-term-body {
+      color: var(--sc-ink);
+    }
+
+    .sc-term-foot {
+      font-size: 0.77rem;
+      color: var(--sc-muted);
+    }
+
+    .sc-rec-hint-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 0.86rem;
+      color: var(--sc-muted);
+      margin: 2px 0 8px 0;
+    }
+
+    .sc-mic-steps {
+      margin: 2px 0 4px 16px;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--sc-ink);
+    }
+
+    [data-testid="stMarkdownContainer"] {
+      overflow: visible !important;
+    }
+
     .sc-quick-flow {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1487,7 +2317,136 @@ def build_theme_css(theme_mode: str) -> str:
     }
 
     @media (max-width: 760px) {
-      .sc-quick-flow { grid-template-columns: 1fr; }
+      .sc-tr-heading {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 4px 0 8px 0;
+    }
+
+    .sc-tr-title {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--sc-ink);
+      letter-spacing: -0.015em;
+    }
+
+    .sc-tr-sub {
+      font-size: 0.96rem;
+      font-style: italic;
+      color: var(--sc-muted);
+    }
+
+    .sc-term-tip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: help;
+      font-style: normal;
+      font-weight: 600;
+      color: var(--sc-amber-ink);
+      border-bottom: 1.5px dotted var(--sc-amber);
+      padding-bottom: 1px;
+    }
+
+    .sc-term-q {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--sc-amber-soft);
+      color: var(--sc-amber-ink);
+      border: 1px solid var(--sc-amber-border);
+      line-height: 1;
+    }
+
+    .sc-term-popup {
+      position: absolute;
+      left: 0;
+      bottom: calc(100% + 10px);
+      width: 320px;
+      max-width: 82vw;
+      padding: 13px 15px;
+      border-radius: 14px;
+      border: 1px solid var(--sc-line);
+      background: var(--sc-raised);
+      color: var(--sc-ink);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+      z-index: 9999;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transform: translateY(4px);
+      transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 0.82rem;
+      font-weight: 400;
+      line-height: 1.48;
+      text-align: left;
+    }
+
+    .sc-term-popup-right {
+      left: auto;
+      right: 0;
+    }
+
+    .sc-term-tip:hover .sc-term-popup,
+    .sc-term-tip:focus .sc-term-popup,
+    .sc-term-tip:focus-within .sc-term-popup {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .sc-term-title {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--sc-ink);
+    }
+
+    .sc-term-body {
+      color: var(--sc-ink);
+    }
+
+    .sc-term-foot {
+      font-size: 0.77rem;
+      color: var(--sc-muted);
+    }
+
+    .sc-rec-hint-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      font-size: 0.86rem;
+      color: var(--sc-muted);
+      margin: 2px 0 8px 0;
+    }
+
+    .sc-mic-steps {
+      margin: 2px 0 4px 16px;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--sc-ink);
+    }
+
+    [data-testid="stMarkdownContainer"] {
+      overflow: visible !important;
+    }
+
+    .sc-quick-flow { grid-template-columns: 1fr; }
     }
 
     .sc-qf-step {
@@ -1834,6 +2793,7 @@ def build_theme_css(theme_mode: str) -> str:
       font-size: 1.02rem;
       line-height: 1.75;
       min-height: 110px;
+      margin-bottom: 16px;
     }
 
     .sc-transcript-box mark {
@@ -1977,6 +2937,8 @@ def _init_session_state(prompts_map: dict[str, list[str]]) -> None:
         "show_prep_timer": True,
         "focus_review_mode": False,
         "audio_source_mode": "Rekam Langsung",
+        "selected_duration_label": DURATION_OPTIONS[2][0],
+        "active_demo_key": None,
         "review_revealed": True,
         "confirm_clear_all": False,
         "history_notice": "",
@@ -2016,8 +2978,47 @@ def _on_shuffle_prompt(prompts_map: dict[str, list[str]]) -> None:
         st.session_state["custom_prompt"] = ""
 
 
+def _on_shuffle_all(prompts_map: dict[str, list[str]]) -> None:
+    """Randomize both Practice Mode and Prompt across all curated pairs."""
+    current_pair = (st.session_state.get("selected_mode", ""), st.session_state.get("selected_prompt", ""))
+    all_pairs = [(m, p) for m, items in prompts_map.items() for p in items]
+    if not all_pairs:
+        return
+    # Prefer picking a different mode when possible so the surprise feels genuinely cross-mode
+    other_mode_pairs = [pair for pair in all_pairs if pair[0] != current_pair[0]]
+    candidates = other_mode_pairs or [pair for pair in all_pairs if pair != current_pair] or all_pairs
+    new_mode, new_prompt = random.choice(candidates)
+    st.session_state["selected_mode"] = new_mode
+    st.session_state["selected_prompt"] = new_prompt
+    st.session_state["custom_prompt"] = ""
+
+
 def _reveal_review() -> None:
     st.session_state["review_revealed"] = True
+
+
+def _load_demo_sample(sample_key: str, prompts_map: dict[str, list[str]]) -> None:
+    meta = DEMO_SAMPLES.get(sample_key)
+    if not meta:
+        return
+    target_mode = meta["mode"]
+    target_prompt = meta["prompt"]
+    if target_mode in prompts_map:
+        st.session_state["selected_mode"] = target_mode
+        if target_prompt in prompts_map[target_mode]:
+            st.session_state["selected_prompt"] = target_prompt
+        elif prompts_map[target_mode]:
+            st.session_state["selected_prompt"] = prompts_map[target_mode][0]
+    st.session_state["custom_prompt"] = ""
+    st.session_state["selected_duration_label"] = meta["duration_label"]
+    st.session_state["audio_source_mode"] = "Upload Audio"
+    st.session_state["active_demo_key"] = sample_key
+    st.session_state["last_audio_hash"] = None
+
+
+def _clear_demo_sample() -> None:
+    st.session_state["active_demo_key"] = None
+    st.session_state["last_audio_hash"] = None
 
 
 def _delete_single_session(session_id: str) -> None:
@@ -2049,8 +3050,8 @@ def _clear_all_sessions() -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="English Speaking Coach",
-        page_icon=str(ICON_PATH) if ICON_PATH.exists() else "🎙️",
+        page_title=f"{APP_NAME} — {APP_SUBTITLE.rstrip('.')}",
+        page_icon=_resolve_page_icon(),
         layout="wide",
     )
 
@@ -2060,18 +3061,18 @@ def main() -> None:
     theme_mode = st.session_state.get("theme_mode", "light")
     st.markdown(build_theme_css(theme_mode), unsafe_allow_html=True)
 
-    # Header with Light/Dark Mode toggle
-    hdr_col, toggle_col = st.columns([10, 2], vertical_alignment="center")
+    # Header with compact icon-only Light/Dark Mode toggle
+    hdr_col, toggle_col = st.columns([11.2, 0.8], vertical_alignment="center")
     with hdr_col:
         st.markdown(render_header_html(), unsafe_allow_html=True)
     with toggle_col:
-        toggle_label = "☀️ Light" if theme_mode == "dark" else "🌙 Dark"
+        toggle_icon = "☀️" if theme_mode == "dark" else "🌙"
+        toggle_help = "Ganti ke Light Mode" if theme_mode == "dark" else "Ganti ke Dark Mode"
         st.button(
-            toggle_label,
+            toggle_icon,
             key="theme_toggle_btn",
             on_click=_toggle_theme,
-            use_container_width=True,
-            help="Ganti tema tampilan Light / Dark Mode",
+            help=toggle_help,
         )
 
     tab_studio, tab_history = st.tabs(["Practice Studio", "Session History"])
@@ -2102,12 +3103,23 @@ def main() -> None:
                 disabled=has_custom_prompt,
             )
 
-            st.button(
-                "Shuffle Prompt",
-                on_click=_on_shuffle_prompt,
-                args=(prompts_map,),
-                use_container_width=True,
-            )
+            shuf_col1, shuf_col2 = st.columns(2, gap="small")
+            with shuf_col1:
+                st.button(
+                    "🔀 Shuffle Prompt",
+                    on_click=_on_shuffle_prompt,
+                    args=(prompts_map,),
+                    use_container_width=True,
+                    help="Acak pertanyaan di dalam mode latihan saat ini",
+                )
+            with shuf_col2:
+                st.button(
+                    "🎲 Acak Semua",
+                    on_click=_on_shuffle_all,
+                    args=(prompts_map,),
+                    use_container_width=True,
+                    help="Acak Mode Latihan sekaligus Pertanyaan lintas IELTS, LPDP, & Job Interview",
+                )
 
             custom_prompt = st.text_area(
                 "Custom Prompt (Opsional)",
@@ -2120,7 +3132,7 @@ def main() -> None:
                 st.caption("Custom Prompt aktif — preset & bullet points otomatis disembunyikan.")
 
             duration_labels = [lbl for lbl, _ in DURATION_OPTIONS]
-            duration_label = st.selectbox("Durasi Target", duration_labels, index=2)
+            duration_label = st.selectbox("Durasi Target", duration_labels, key="selected_duration_label")
             target_s = dict(DURATION_OPTIONS)[duration_label]
 
             st.markdown("**Practice Options**")
@@ -2161,22 +3173,7 @@ def main() -> None:
             if show_prep_timer:
                 components.html(render_prep_timer_component_html(theme_mode), height=66, scrolling=False)
 
-            rec_hdr_col, util_col1, util_col2 = st.columns([6, 3, 3], vertical_alignment="center")
-            with rec_hdr_col:
-                st.markdown("#### Rekam / Upload Jawaban")
-            with util_col1:
-                with st.popover("? Lexical Fillers"):
-                    st.markdown(render_fillers_guide_html(), unsafe_allow_html=True)
-            with util_col2:
-                with st.popover("Ganti Mikrofon"):
-                    st.markdown("**Cara mengganti input mikrofon di browser:**")
-                    st.markdown(
-                        "Karena versi web ini berjalan di cloud, `st.audio_input()` merekam lewat mikrofon aktif browser.\n\n"
-                        "1. Klik ikon **pengaturan situs / gembok** di kiri address bar browser.\n"
-                        "2. Di bagian **Microphone**, pilih mikrofon yang diinginkan (mis. Headset / Mic USB).\n"
-                        "3. Muat ulang halaman (**F5**) lalu klik ikon mikrofon.\n\n"
-                        "*Tips: Jika sedang tidak memakai mic eksternal, kamu juga bisa memilih tab **Upload Audio** di bawah.*"
-                    )
+            st.markdown("#### Rekam / Upload Jawaban")
 
             source_mode = st.radio(
                 "Sumber Audio",
@@ -2188,8 +3185,12 @@ def main() -> None:
 
             audio_bytes: Optional[bytes] = None
             if source_mode == "Rekam Langsung":
+                if st.session_state.get("active_demo_key"):
+                    st.session_state["active_demo_key"] = None
+                st.markdown(render_mic_hint_line_html(), unsafe_allow_html=True)
                 recorded_file = st.audio_input(
-                    "Klik ikon mikrofon untuk mulai berbicara, lalu klik Stop untuk transkripsi & analisis otomatis."
+                    "Rekam jawaban Bahasa Inggris",
+                    label_visibility="collapsed",
                 )
                 if recorded_file is None:
                     st.session_state["last_audio_hash"] = None
@@ -2197,13 +3198,36 @@ def main() -> None:
                     audio_bytes = recorded_file.getvalue()
             else:
                 uploaded_file = st.file_uploader(
-                    "Unggah rekaman suara Bahasa Inggris (.wav, .mp3, .m4a, .ogg, .webm — maks. 15 MB)",
-                    type=["wav", "mp3", "m4a", "ogg", "webm"],
+                    "Unggah rekaman suara Bahasa Inggris (.wav, .mp3, .m4a, .ogg, .webm, .flac — maks. 15 MB)",
+                    type=["wav", "mp3", "m4a", "ogg", "webm", "flac"],
                     key="uploaded_audio_file",
                 )
-                if uploaded_file is None:
-                    st.session_state["last_audio_hash"] = None
-                else:
+
+                # Always show both curated demo buttons (IELTS & LPDP) cleanly side-by-side
+                available_demos = [
+                    (k, meta) for k, meta in DEMO_SAMPLES.items() if meta["path"].exists()
+                ]
+                if available_demos:
+                    st.caption("Atau coba langsung dengan rekaman demo bawaan:")
+                    demo_cols = st.columns(len(available_demos), gap="small")
+                    for col, (sample_key, meta) in zip(demo_cols, available_demos):
+                        with col:
+                            is_active = st.session_state.get("active_demo_key") == sample_key and uploaded_file is None
+                            st.button(
+                                meta["button_label"],
+                                key=f"demo_btn_{sample_key}",
+                                on_click=_load_demo_sample,
+                                args=(sample_key, prompts_map),
+                                type="primary" if is_active else "secondary",
+                                use_container_width=True,
+                                help=meta["help"],
+                            )
+
+                active_demo_key = st.session_state.get("active_demo_key")
+                active_demo_meta = DEMO_SAMPLES.get(active_demo_key) if active_demo_key else None
+
+                if uploaded_file is not None:
+                    st.session_state["active_demo_key"] = None
                     raw_upload = uploaded_file.getvalue()
                     if len(raw_upload) > MAX_UPLOAD_BYTES:
                         st.warning(
@@ -2212,6 +3236,17 @@ def main() -> None:
                     else:
                         st.audio(raw_upload)
                         audio_bytes = raw_upload
+                elif active_demo_meta and active_demo_meta["path"].exists():
+                    demo_bytes = active_demo_meta["path"].read_bytes()
+                    demo_info_col, demo_close_col = st.columns([9, 3], vertical_alignment="center")
+                    with demo_info_col:
+                        st.caption(active_demo_meta["caption"])
+                    with demo_close_col:
+                        st.button("Tutup Sample", on_click=_clear_demo_sample, use_container_width=True)
+                    st.audio(demo_bytes, format="audio/mpeg")
+                    audio_bytes = demo_bytes
+                else:
+                    st.session_state["last_audio_hash"] = None
 
             if audio_bytes:
                 audio_hash = hashlib.sha256(audio_bytes).hexdigest()
@@ -2284,39 +3319,42 @@ def main() -> None:
 
         if latest_summary is not None and not is_hidden_for_focus:
             st.divider()
-            tr_hdr_col, tr_info_col = st.columns([9, 3], vertical_alignment="center")
-            with tr_hdr_col:
-                st.markdown("### Transcript *(lexical fillers di-highlight)*")
-            with tr_info_col:
-                with st.popover("? Lexical Fillers"):
-                    st.markdown(render_fillers_guide_html(), unsafe_allow_html=True)
+            has_transcript_text = bool(latest_summary.full_transcript.strip())
+            if has_transcript_text:
+                tr_hdr_col, tr_copy_col = st.columns([10.2, 1.8], vertical_alignment="center")
+                with tr_hdr_col:
+                    st.markdown(render_transcript_heading_html(), unsafe_allow_html=True)
+                with tr_copy_col:
+                    components.html(
+                        render_copy_button_component_html(latest_summary.full_transcript, theme_mode),
+                        height=36,
+                        scrolling=False,
+                    )
+            else:
+                st.markdown(render_transcript_heading_html(), unsafe_allow_html=True)
 
-            if latest_summary.full_transcript.strip():
+            if has_transcript_text:
                 highlighted_html = highlight_fillers_html(html.escape(latest_summary.full_transcript))
                 st.markdown(f'<div class="sc-transcript-box">{highlighted_html}</div>', unsafe_allow_html=True)
 
-                dl_col1, dl_col2, dl_col3, _ = st.columns([1.3, 1.3, 1.3, 5.1], vertical_alignment="center")
+                dl_col1, dl_col2, _ = st.columns([1.8, 1.8, 6.4], vertical_alignment="center")
                 ts_slug = time.strftime("%Y%m%d_%H%M%S")
                 with dl_col1:
                     st.download_button(
-                        "Export .md",
+                        "📝 Export .md",
                         data=build_export_text(latest_summary, latest_feedback, fmt="md"),
-                        file_name=f"speaking_session_{ts_slug}.md",
+                        file_name=f"parla_session_{ts_slug}.md",
                         mime="text/markdown",
                         use_container_width=True,
                     )
                 with dl_col2:
                     st.download_button(
-                        "Export .txt",
+                        "📄 Export .txt",
                         data=build_export_text(latest_summary, latest_feedback, fmt="txt"),
-                        file_name=f"speaking_session_{ts_slug}.txt",
+                        file_name=f"parla_session_{ts_slug}.txt",
                         mime="text/plain",
                         use_container_width=True,
                     )
-                with dl_col3:
-                    with st.popover("Salin Teks"):
-                        st.caption("Klik ikon copy di pojok kanan atas kotak teks:")
-                        st.code(latest_summary.full_transcript, language=None, wrap_lines=True)
             else:
                 st.markdown(
                     _compact_html(
@@ -2389,7 +3427,7 @@ def main() -> None:
             if st.session_state.get("history_selected_id") not in session_ids:
                 st.session_state["history_selected_id"] = session_ids[0]
 
-            sel_col, del_col = st.columns([9, 3], vertical_alignment="bottom")
+            sel_col, del_col = st.columns([11.1, 0.9], vertical_alignment="bottom")
             with sel_col:
                 selected_id = st.selectbox(
                     "Pilih sesi untuk membaca ulang transkrip atau menghapus",
@@ -2398,13 +3436,18 @@ def main() -> None:
                     key="history_selected_id",
                 )
             with del_col:
-                st.button(
-                    "Hapus Sesi Ini",
-                    key="delete_single_session_btn",
-                    on_click=_delete_single_session,
-                    args=(selected_id,),
-                    use_container_width=True,
-                )
+                with st.container(key="delete_session_wrap"):
+                    with st.popover("🗑️", help="Hapus sesi terpilih ini"):
+                        st.markdown("**Hapus sesi ini?**")
+                        st.caption("Tindakan ini menghapus 1 sesi yang sedang dipilih dari riwayat browser.")
+                        st.button(
+                            "Ya, Hapus Sesi",
+                            key="delete_single_session_btn",
+                            type="primary",
+                            on_click=_delete_single_session,
+                            args=(selected_id,),
+                            use_container_width=True,
+                        )
 
             selected_session = next((s for s in recent if s["id"] == selected_id), recent[0])
             st.markdown(render_session_inspector_html(selected_session), unsafe_allow_html=True)

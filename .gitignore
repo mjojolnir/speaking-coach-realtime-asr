@@ -231,6 +231,8 @@ venv/
 *.mp3
 *.m4a
 *.flac
+!assets/demo_ielts_sample.mp3
+!assets/demo_lpdp_sample.mp3
 models/
 .cache/
 
