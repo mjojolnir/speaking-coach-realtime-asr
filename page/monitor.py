@@ -376,7 +376,7 @@ def export_session_file(summary: SessionSummary, feedback_items: list[dict], fmt
     export_dir = Path(tempfile.gettempdir()) / "speaking_coach_exports"
     export_dir.mkdir(parents=True, exist_ok=True)
     ext = "md" if fmt == "md" else "txt"
-    out_path = export_dir / f"speaking_session_{time.strftime('%Y%m%d_%H%M%S')}.{ext}"
+    out_path = export_dir / f"parla_session_{time.strftime('%Y%m%d_%H%M%S')}.{ext}"
 
     fillers_line = (
         ", ".join(f"{k} ({v}x)" for k, v in sorted(summary.filler_counts.items(), key=lambda x: x[1], reverse=True))
@@ -386,7 +386,7 @@ def export_session_file(summary: SessionSummary, feedback_items: list[dict], fmt
 
     if ext == "md":
         lines = [
-            "# English Speaking Coach — Session Report",
+            "# Parla: Session Report",
             "",
             f"- **Timestamp:** {summary.timestamp}",
             f"- **Mode:** {summary.mode}",
@@ -408,7 +408,7 @@ def export_session_file(summary: SessionSummary, feedback_items: list[dict], fmt
         ]
     else:
         lines = [
-            "ENGLISH SPEAKING COACH - SESSION REPORT",
+            "PARLA - SESSION REPORT",
             "=" * 44,
             f"Timestamp     : {summary.timestamp}",
             f"Mode          : {summary.mode}",

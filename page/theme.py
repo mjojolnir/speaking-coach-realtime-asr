@@ -322,8 +322,8 @@ button.stop {
 }
 
 .sc-brand-mark {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   display: flex;
   align-items: center;
@@ -332,14 +332,30 @@ button.stop {
   border: 1px solid var(--sc-line);
   color: var(--sc-brand-deep);
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.sc-brand-mark.is-img {
+  background: #2e190e;
+  border: 1px solid var(--sc-line);
+  padding: 0;
+  box-shadow: 0 2px 8px rgba(46, 27, 16, 0.14);
+}
+
+.sc-brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scale(1.30);
 }
 
 .sc-brand-title {
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 1.38rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
   color: var(--sc-ink);
-  line-height: 1.2;
+  line-height: 1.15;
 }
 
 .sc-brand-sub {

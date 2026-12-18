@@ -1,4 +1,4 @@
-"""Entry point for the Local Real-Time English Speaking Coach (Gradio PWA)."""
+"""Entry point for Parla: Local Real-Time English Speaking Coach (Gradio PWA)."""
 
 import os
 import socket
@@ -9,7 +9,14 @@ from page.controller import CoachController as _BaseCoachController
 from src.asr_engine import RealtimeASREngine
 from src.feedback import get_last_session, load_sessions, save_session
 
-ICON_PATH = Path("assets/icon.png")
+LOGO_CANDIDATES = (Path("assets/logo.webp"), Path("assets/logo.png"), Path("assets/icon.png"))
+
+
+def _resolve_favicon() -> str | None:
+    for path in LOGO_CANDIDATES:
+        if path.exists():
+            return str(path)
+    return None
 
 PWA_HEAD = """
 <meta name="theme-color" content="#f6efe2" media="(prefers-color-scheme: light)">
@@ -17,7 +24,7 @@ PWA_HEAD = """
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Speaking Coach">
+<meta name="apple-mobile-web-app-title" content="Parla">
 <link rel="apple-touch-icon" href="/pwa_icon/192">
 <script>
 (() => {
@@ -225,7 +232,7 @@ if __name__ == "__main__":
         server_port=port,
         inbrowser=True,
         pwa=True,
-        favicon_path=str(ICON_PATH) if ICON_PATH.exists() else None,
+        favicon_path=_resolve_favicon(),
         footer_links=["settings"],
         theme=build_theme(),
         css=CUSTOM_CSS,

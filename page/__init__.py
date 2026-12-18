@@ -31,7 +31,7 @@ def build_app(controller: Optional[CoachController] = None) -> gr.Blocks:
     ctrl = controller if controller is not None else CoachController()
     initial_sessions = ctrl.load_all_sessions()
 
-    with gr.Blocks(title="English Speaking Coach") as demo:
+    with gr.Blocks(title="Parla | Your private studio for fluency") as demo:
         build_header_section()
 
         with gr.Tabs():

@@ -5,17 +5,3 @@ backgroundColor = "#f6efe2"
 secondaryBackgroundColor = "#fffdf9"
 textColor = "#2e1b10"
 borderColor = "#ddd1be"
-
-[theme.light]
-primaryColor = "#d8291b"
-backgroundColor = "#f6efe2"
-secondaryBackgroundColor = "#fffdf9"
-textColor = "#2e1b10"
-borderColor = "#ddd1be"
-
-[theme.dark]
-primaryColor = "#ff5c48"
-backgroundColor = "#14100c"
-secondaryBackgroundColor = "#272019"
-textColor = "#f4eadb"
-borderColor = "#3b2f25"

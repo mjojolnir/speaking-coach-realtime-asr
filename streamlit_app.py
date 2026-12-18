@@ -78,6 +78,34 @@ DEFAULT_FALLBACK_CUES: list[str] = [
     "Point: wrap up with a concise takeaway",
 ]
 
+PROMPT_SHORT_LABELS: dict[str, str] = {
+    "Describe a challenging project you worked on and how you overcame obstacles.": "Challenging project & obstacles",
+    "Describe a skill you learned recently that has been useful in your daily life.": "Useful new skill learned",
+    "Describe a time when you had to make an important decision under pressure.": "Decision under pressure",
+    "Describe a piece of technology you find very helpful for studying or working.": "Helpful study / work technology",
+    "Describe a person who has inspired you to improve yourself.": "Person who inspired you",
+    "Tell us about yourself and why you are applying for this scholarship.": "Self-intro & LPDP motivation",
+    "What specific problem in Indonesia do you want to solve after graduating?": "Problem in Indonesia to solve",
+    "Describe a leadership experience where you had to manage a conflict in your team.": "Leadership & team conflict",
+    "Why did you choose your target university and program, and how does it align with your career plan?": "Target university & career plan",
+    "Tell us about your biggest failure and what concrete lesson you took from it.": "Biggest failure & key lesson",
+    "Walk me through your background and what makes you a strong fit for this role.": "Background & role fit",
+    "Tell me about a time you disagreed with a teammate or manager. How did you handle it?": "Handling disagreement at work",
+    "Describe a technical or analytical problem you solved from scratch.": "Technical problem from scratch",
+    "How do you prioritize tasks when dealing with multiple tight deadlines?": "Prioritizing tight deadlines",
+    "Where do you see yourself growing professionally in the next three years?": "3-year career growth plan",
+}
+
+
+def format_prompt_label(prompt: str, mode_prompts: list[str]) -> str:
+    """Return a concise, scannable dropdown title so options never clip on narrow screens."""
+    short = PROMPT_SHORT_LABELS.get(prompt, prompt)
+    try:
+        idx = mode_prompts.index(prompt) + 1
+        return f"{idx}. {short}"
+    except ValueError:
+        return short
+
 
 # ---------------------------------------------------------------------------
 # HTML utility (prevents Markdown 4-space indented code-block leaks)
@@ -439,14 +467,18 @@ def render_cue_card_html(
     focus_mode: bool = False,
     is_custom: bool = False,
 ) -> str:
-    style_key = get_mode_style_key(mode)
+    style_key = "default" if is_custom else get_mode_style_key(mode)
     safe_mode = html.escape(mode or "Practice Mode")
     safe_prompt = html.escape(
         prompt.strip() if prompt and prompt.strip() else "Pilih pertanyaan latihan atau tulis Custom Prompt di panel kiri."
     )
     focus_cls = " is-focus" if focus_mode else ""
     focus_chip = '<span class="sc-focus-chip">EXAM FOCUS</span>' if focus_mode else ""
-    custom_chip = '<span class="sc-custom-chip">CUSTOM PROMPT</span>' if is_custom else ""
+    primary_badge = (
+        '<span class="sc-mode-badge sc-mode-default">Custom Prompt</span>'
+        if is_custom
+        else f'<span class="sc-mode-badge sc-mode-{style_key}">{safe_mode}</span>'
+    )
 
     points_html = ""
     if show_cue_points and cue_points and not is_custom:
@@ -472,8 +504,7 @@ def render_cue_card_html(
         <div class="sc-cue-card sc-mode-{style_key}{focus_cls}">
           <div class="sc-cue-meta">
             <div class="sc-cue-badges">
-              <span class="sc-mode-badge sc-mode-{style_key}">{safe_mode}</span>
-              {custom_chip}
+              {primary_badge}
               {focus_chip}
             </div>
             <span class="sc-cue-tag sc-mono">TARGET &middot; {format_time(target_s)}</span>
@@ -1366,11 +1397,69 @@ def render_session_inspector_html(session: dict) -> str:
     )
 
 
+def render_history_table_html(recent: list[dict]) -> str:
+    """Themed responsive HTML table for Session History (avoids Glide canvas Light/Dark mismatch)."""
+    rows_html: list[str] = []
+    for s in recent:
+        mode_str = str(s.get("mode", "-"))
+        style_key = get_mode_style_key(mode_str)
+        ts = html.escape(str(s.get("timestamp", "-")))
+        dur = f"{float(s.get('elapsed_seconds', 0) or 0):.1f}"
+        wpm = f"{float(s.get('wpm', 0) or 0):.1f}"
+        fillers = int(s.get("total_fillers", 0) or 0)
+        pauses = int(s.get("pause_count", 0) or 0)
+        lat = f"{float(s.get('avg_latency_ms', 0) or 0):.0f}"
+        rows_html.append(
+            f"<tr>"
+            f'<td class="sc-mono">{ts}</td>'
+            f'<td><span class="sc-mode-badge sc-mode-{style_key} sc-table-badge">{html.escape(mode_str)}</span></td>'
+            f'<td class="sc-mono sc-num">{dur}</td>'
+            f'<td class="sc-mono sc-num"><strong>{wpm}</strong></td>'
+            f'<td class="sc-mono sc-num">{fillers}</td>'
+            f'<td class="sc-mono sc-num">{pauses}</td>'
+            f'<td class="sc-mono sc-num">{lat}</td>'
+            f"</tr>"
+        )
+    return _compact_html(
+        f"""
+        <div class="sc-history-table-wrap">
+          <table class="sc-history-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Mode</th>
+                <th class="sc-num">Durasi (s)</th>
+                <th class="sc-num">WPM</th>
+                <th class="sc-num">Fillers</th>
+                <th class="sc-num">Long Pauses</th>
+                <th class="sc-num">Proses (ms)</th>
+              </tr>
+            </thead>
+            <tbody>{"".join(rows_html)}</tbody>
+          </table>
+        </div>
+        """
+    )
+
+
+def _get_host_theme_type() -> Optional[str]:
+    """Read Streamlit's underlying React theme ('light' or 'dark') when available (Streamlit >= 1.46)."""
+    try:
+        ctx = getattr(st, "context", None)
+        theme = getattr(ctx, "theme", None)
+        val = getattr(theme, "type", None)
+        if val in ("light", "dark"):
+            return str(val)
+    except Exception:
+        pass
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Theme CSS (ported from page/theme.py light & dark design tokens)
 # ---------------------------------------------------------------------------
 
-def build_theme_css(theme_mode: str) -> str:
+def build_theme_css(theme_mode: str, host_theme: Optional[str] = None) -> str:
     if theme_mode == "dark":
         tokens = """
         :root {
@@ -1467,6 +1556,94 @@ def build_theme_css(theme_mode: str) -> str:
     [data-testid="stHeader"] {
       background: var(--sc-canvas) !important;
       backdrop-filter: blur(8px);
+    }
+
+    /* Keep Streamlit top-right toolbar icons (Share, Star, Edit, GitHub, Menu) high-contrast in BOTH Light & Dark */
+    [data-testid="stHeader"] button,
+    [data-testid="stHeader"] a,
+    [data-testid="stHeader"] span,
+    [data-testid="stToolbar"] button,
+    [data-testid="stToolbar"] a,
+    [data-testid="stToolbar"] span,
+    [data-testid="stToolbarActions"] button,
+    [data-testid="stToolbarActions"] a,
+    [data-testid="stMainMenu"] button {
+      color: var(--sc-ink) !important;
+    }
+
+    [data-testid="stHeader"] svg,
+    [data-testid="stToolbar"] svg,
+    [data-testid="stToolbarActions"] svg,
+    [data-testid="stMainMenu"] svg {
+      color: var(--sc-ink) !important;
+      fill: currentColor !important;
+      opacity: 0.78 !important;
+    }
+
+    [data-testid="stHeader"] button:hover svg,
+    [data-testid="stHeader"] a:hover svg,
+    [data-testid="stToolbar"] button:hover svg,
+    [data-testid="stToolbar"] a:hover svg {
+      opacity: 1 !important;
+    }
+
+    /* Theme all Streamlit alert banners (st.info, st.success, st.warning, st.error) so OS Dark Mode never creates dark-on-dark boxes */
+    [data-testid="stAlert"],
+    [data-testid="stAlertContainer"],
+    [data-testid="stNotification"],
+    div[role="alert"] {
+      background-color: var(--sc-raised) !important;
+      color: var(--sc-ink) !important;
+      border: 1px solid var(--sc-line) !important;
+      border-left: 4px solid var(--sc-blue) !important;
+      border-radius: 14px !important;
+      box-shadow: var(--sc-card-shadow) !important;
+    }
+
+    [data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]),
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) {
+      border-left-color: var(--sc-green) !important;
+      background-color: var(--sc-green-soft) !important;
+    }
+
+    [data-testid="stAlert"]:has([data-testid="stAlertContentWarning"]),
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) {
+      border-left-color: var(--sc-amber) !important;
+      background-color: var(--sc-amber-soft) !important;
+    }
+
+    [data-testid="stAlert"]:has([data-testid="stAlertContentError"]),
+    [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+      border-left-color: var(--sc-danger) !important;
+      background-color: var(--sc-danger-soft) !important;
+    }
+
+    [data-testid="stAlert"] p,
+    [data-testid="stAlert"] span,
+    [data-testid="stAlert"] div,
+    [data-testid="stAlert"] strong,
+    [data-testid="stAlertContainer"] p,
+    [data-testid="stAlertContainer"] span,
+    [data-testid="stAlertContainer"] div,
+    [data-testid="stAlertContainer"] strong,
+    [data-testid="stNotification"] p,
+    div[role="alert"] p,
+    div[role="alert"] strong {
+      color: var(--sc-ink) !important;
+    }
+
+    [data-testid="stAlert"] > div,
+    [data-testid="stAlertContainer"] > div {
+      background: transparent !important;
+    }
+
+    [data-testid="stSpinner"] p,
+    [data-testid="stSpinner"] div {
+      color: var(--sc-ink) !important;
+    }
+
+    hr {
+      border-color: var(--sc-line) !important;
     }
 
     .block-container {
@@ -1646,40 +1823,52 @@ def build_theme_css(theme_mode: str) -> str:
       opacity: 0.80 !important;
     }
 
-    /* Allow full multi-line prompt text inside Pertanyaan Latihan selectbox instead of mid-sentence truncation */
-    .st-key-prompt_select_wrap [data-testid="stSelectbox"] > div:last-child,
-    .st-key-prompt_select_wrap [data-testid="stSelectbox"] [role="combobox"],
-    .st-key-prompt_select_wrap div[data-baseweb="select"],
-    .st-key-prompt_select_wrap div[data-baseweb="select"] > div {
-      height: auto !important;
-      min-height: 44px !important;
+    /* Clean themed st.expander for compact Session Setup options */
+    [data-testid="stExpander"] {
+      background-color: var(--sc-raised) !important;
+      border: 1px solid var(--sc-line) !important;
+      border-radius: 12px !important;
+      box-shadow: var(--sc-card-shadow) !important;
+      overflow: hidden !important;
     }
 
-    .st-key-prompt_select_wrap [data-testid="stSelectbox"] [role="combobox"],
-    .st-key-prompt_select_wrap div[data-baseweb="select"] > div {
-      padding-top: 7px !important;
-      padding-bottom: 7px !important;
-      align-items: center !important;
+    [data-testid="stExpander"] details {
+      border: none !important;
+      background: transparent !important;
     }
 
-    .st-key-prompt_select_wrap [data-testid="stSelectbox"] [role="combobox"] > div:first-child,
-    .st-key-prompt_select_wrap div[data-baseweb="select"] > div > div:first-child,
-    .st-key-prompt_select_wrap [data-testid="stSelectbox"] span,
-    .st-key-prompt_select_wrap div[data-baseweb="select"] div[value] {
-      white-space: normal !important;
-      overflow: visible !important;
-      text-overflow: unset !important;
-      line-height: 1.42 !important;
-      overflow-wrap: break-word !important;
-      height: auto !important;
+    [data-testid="stExpander"] summary {
+      background-color: var(--sc-raised) !important;
+      color: var(--sc-ink) !important;
+      padding: 10px 14px !important;
+      font-weight: 600 !important;
+      transition: background-color 0.16s ease !important;
     }
 
-    .st-key-prompt_select_wrap [data-testid="stSelectbox"] [role="combobox"] > div:last-child,
-    .st-key-prompt_select_wrap div[data-baseweb="select"] > div > div:last-child {
-      flex-shrink: 0 !important;
+    [data-testid="stExpander"] summary:hover {
+      background-color: var(--sc-surface) !important;
+      color: var(--sc-ink) !important;
     }
 
-    /* Clean single-border dropdown popups (opacity-only entrance never conflicts with Popper coordinates) */
+    [data-testid="stExpander"] summary p,
+    [data-testid="stExpander"] summary span {
+      color: var(--sc-ink) !important;
+      font-size: 0.88rem !important;
+      font-weight: 600 !important;
+    }
+
+    [data-testid="stExpander"] summary svg {
+      color: var(--sc-muted) !important;
+      fill: var(--sc-muted) !important;
+    }
+
+    [data-testid="stExpanderDetails"] {
+      background-color: var(--sc-raised) !important;
+      border-top: 1px solid var(--sc-line) !important;
+      padding: 12px 14px !important;
+    }
+
+    /* Clean single-border dropdown popups (opacity-only entrance never conflicts with Popper or virtual list height) */
     div[data-baseweb="popover"],
     [data-testid="stPopoverBody"] {
       background-color: var(--sc-raised) !important;
@@ -1713,18 +1902,6 @@ def build_theme_css(theme_mode: str) -> str:
       color: var(--sc-ink) !important;
       border-radius: 8px !important;
       transition: background-color 0.15s ease, color 0.15s ease, padding-left 0.15s ease !important;
-    }
-
-    [role="option"]:not([style*="position: absolute"]),
-    div[data-baseweb="menu"] li:not([style*="position: absolute"]),
-    ul[role="listbox"] li[role="option"]:not([style*="position: absolute"]) {
-      white-space: normal !important;
-      height: auto !important;
-      min-height: 38px !important;
-      line-height: 1.4 !important;
-      padding-top: 8px !important;
-      padding-bottom: 8px !important;
-      overflow-wrap: break-word !important;
     }
 
     [role="option"]:hover,
@@ -2880,6 +3057,60 @@ def build_theme_css(theme_mode: str) -> str:
       color: var(--sc-ink);
     }
 
+    .sc-history-table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: 14px;
+      border: 1px solid var(--sc-line);
+      background: var(--sc-raised);
+      box-shadow: var(--sc-card-shadow);
+      margin-bottom: 16px;
+    }
+
+    .sc-history-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+      color: var(--sc-ink);
+    }
+
+    .sc-history-table th {
+      text-align: left;
+      padding: 10px 12px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--sc-muted);
+      background: var(--sc-surface);
+      border-bottom: 1px solid var(--sc-line);
+      white-space: nowrap;
+    }
+
+    .sc-history-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--sc-line);
+      color: var(--sc-ink);
+      white-space: nowrap;
+    }
+
+    .sc-history-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .sc-history-table tbody tr:hover td {
+      background: var(--sc-surface);
+    }
+
+    .sc-history-table .sc-num {
+      text-align: right;
+    }
+
+    .sc-table-badge {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+    }
+
     /* Responsive Prep Timer iframe height so 2-row compact layout never clips on tablet/mobile */
     @media (max-width: 860px) {
       .st-key-prep_timer_wrap iframe {
@@ -3069,7 +3300,31 @@ def build_theme_css(theme_mode: str) -> str:
       }
     }
     """
-    return f"<style>{_compact_html(tokens)} {_compact_html(rules)}</style>"
+    # Target ONLY the single WaveSurfer leaf host div (Shadow DOM host is :empty in light DOM,
+    # or direct parent of <canvas>) so filter applies exactly once and never double-inverts
+    # or touches Record/Play buttons or the 00:00 timecode.
+    wave_target = (
+        '[data-testid="stAudioInput"] > div:last-child '
+        'div:empty:not([data-testid*="TimeCode"]):not([data-testid*="Action"]), '
+        '[data-testid="stAudioInput"] > div:last-child div:has(> canvas)'
+    )
+    if theme_mode == "dark":
+        if host_theme == "dark":
+            wave_filter = "brightness(1.18) contrast(1.18)"
+        else:
+            # Host theme is light (#2e1b10 espresso bars on #272019 dark pill -> invert to crisp warm cream)
+            wave_filter = "invert(1) hue-rotate(180deg) brightness(1.08) contrast(1.18)"
+    else:
+        # Light mode: darken pale/cream bars into crisp high-contrast warm charcoal on #fffdf9
+        wave_filter = "brightness(0.55) contrast(1.32)"
+
+    wave_css = f"""
+    {wave_target} {{
+      background: transparent !important;
+      filter: {wave_filter} !important;
+    }}
+    """
+    return f"<style>{_compact_html(tokens)} {_compact_html(rules)} {_compact_html(wave_css)}</style>"
 
 
 # ---------------------------------------------------------------------------
@@ -3211,7 +3466,8 @@ def main() -> None:
     _init_session_state(prompts_map)
 
     theme_mode = st.session_state.get("theme_mode", "light")
-    st.markdown(build_theme_css(theme_mode), unsafe_allow_html=True)
+    host_theme = _get_host_theme_type()
+    st.markdown(build_theme_css(theme_mode, host_theme=host_theme), unsafe_allow_html=True)
 
     # Header with compact icon-only Light/Dark Mode toggle
     with st.container(key="app_header_row"):
@@ -3249,13 +3505,13 @@ def main() -> None:
 
             mode_prompts = prompts_map.get(mode, [])
             has_custom_prompt = bool(st.session_state.get("custom_prompt", "").strip())
-            with st.container(key="prompt_select_wrap"):
-                selected_prompt = st.selectbox(
-                    "Pertanyaan Latihan (Prompt)",
-                    mode_prompts,
-                    key="selected_prompt",
-                    disabled=has_custom_prompt,
-                )
+            selected_prompt = st.selectbox(
+                "Pertanyaan Latihan (Prompt)",
+                mode_prompts,
+                format_func=lambda p: format_prompt_label(p, mode_prompts),
+                key="selected_prompt",
+                disabled=has_custom_prompt,
+            )
 
             with st.container(key="shuffle_btn_row"):
                 shuf_col1, shuf_col2 = st.columns(2, gap="small")
@@ -3276,38 +3532,43 @@ def main() -> None:
                         help="Acak mode latihan dan pertanyaan secara bebas",
                     )
 
-            custom_prompt = st.text_area(
-                "Custom Prompt (Opsional)",
-                placeholder="Ketik pertanyaan kamu sendiri di sini...",
-                height=80,
-                key="custom_prompt",
-            )
-            is_custom_active = bool(custom_prompt.strip())
-            if is_custom_active:
-                st.caption("Custom prompt aktif. Pilihan preset dan bullet points disembunyikan dulu.")
-
             duration_labels = [lbl for lbl, _ in DURATION_OPTIONS]
             duration_label = st.selectbox("Durasi Target", duration_labels, key="selected_duration_label")
             target_s = dict(DURATION_OPTIONS)[duration_label]
 
-            st.markdown("**Practice Options**")
-            show_cue_points = st.checkbox(
-                "Cue Card Bullet Points",
-                key="show_cue_points",
-                disabled=is_custom_active,
-                help="Tampilkan 4 poin panduan bicara (IELTS / LPDP / STAR) di Cue Card.",
-            )
-            show_prep_timer = st.checkbox(
-                "Prep Timer (30s / 60s)",
-                key="show_prep_timer",
-                help="Timer hitung mundur 30 atau 60 detik sebelum mulai bicara.",
-            )
-            focus_review_mode = st.checkbox(
-                "Focus / Review Mode",
-                key="focus_review_mode",
-                help="Sembunyikan skor dan transkrip dulu setelah rekam, lalu buka kalau sudah siap review.",
-            )
+            with st.expander(
+                "Opsi Tambahan",
+                expanded=has_custom_prompt,
+            ):
+                custom_prompt = st.text_area(
+                    "Custom Prompt (Opsional)",
+                    placeholder="Ketik pertanyaan kamu sendiri di sini...",
+                    height=80,
+                    key="custom_prompt",
+                )
+                is_custom_active = bool(custom_prompt.strip())
+                if is_custom_active:
+                    st.caption("Custom prompt aktif. Pilihan preset dan bullet points disembunyikan dulu.")
 
+                st.markdown("**Practice Options**")
+                show_cue_points = st.checkbox(
+                    "Cue Card Bullet Points",
+                    key="show_cue_points",
+                    disabled=is_custom_active,
+                    help="Tampilkan 4 poin panduan bicara (IELTS / LPDP / STAR) di Cue Card.",
+                )
+                show_prep_timer = st.checkbox(
+                    "Prep Timer (30s / 60s)",
+                    key="show_prep_timer",
+                    help="Timer hitung mundur 30 atau 60 detik sebelum mulai bicara.",
+                )
+                focus_review_mode = st.checkbox(
+                    "Focus / Review Mode",
+                    key="focus_review_mode",
+                    help="Sembunyikan skor dan transkrip dulu setelah rekam, lalu buka kalau sudah siap review.",
+                )
+
+        active_mode = "Custom Prompt" if is_custom_active else mode
         active_prompt = custom_prompt.strip() if is_custom_active else selected_prompt
         cue_points = [] if is_custom_active else get_cue_points(mode, active_prompt)
 
@@ -3417,7 +3678,7 @@ def main() -> None:
                         try:
                             summary, feedback_items = analyze_recording(
                                 audio_bytes=audio_bytes,
-                                mode=mode,
+                                mode=active_mode,
                                 prompt=active_prompt,
                                 previous_session=prev_session,
                             )
@@ -3564,19 +3825,7 @@ def main() -> None:
             st.markdown(render_trend_svg(sessions), unsafe_allow_html=True)
 
             recent = list(reversed(sessions[-20:]))
-            table_rows = [
-                {
-                    "Timestamp": s.get("timestamp", "-"),
-                    "Mode": s.get("mode", "-"),
-                    "Durasi (s)": s.get("elapsed_seconds", 0),
-                    "WPM": s.get("wpm", 0),
-                    "Fillers": s.get("total_fillers", 0),
-                    "Long Pauses": s.get("pause_count", 0),
-                    "Proses (ms)": s.get("avg_latency_ms", 0),
-                }
-                for s in recent
-            ]
-            st.dataframe(table_rows, use_container_width=True, hide_index=True)
+            st.markdown(render_history_table_html(recent), unsafe_allow_html=True)
 
             st.markdown("#### Detail & Kelola Sesi")
             session_ids = [s["id"] for s in recent]
