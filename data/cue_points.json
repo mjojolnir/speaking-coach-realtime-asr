@@ -93,28 +93,28 @@
   },
   "mode_defaults": {
     "IELTS Speaking Part 2": [
-      "Point & context — introduce the topic clearly",
-      "Key details — explain who, what, when, or how",
-      "Personal example — share one vivid story",
-      "Feelings & reflection — why it matters to you"
+      "Point & context: introduce the topic clearly",
+      "Key details: explain who, what, when, or how",
+      "Personal example: share one vivid story",
+      "Feelings & reflection: why it matters to you"
     ],
     "LPDP Scholarship Interview": [
-      "Background — your relevant track record",
-      "Problem — concrete gap or need in Indonesia",
-      "Plan — how your study equips you to act",
-      "Impact — realistic contribution after graduating"
+      "Background: your relevant track record",
+      "Problem: concrete gap or need in Indonesia",
+      "Plan: how your study equips you to act",
+      "Impact: realistic contribution after graduating"
     ],
     "English Job Interview": [
-      "Situation — brief context and stakes (S)",
-      "Task — your specific responsibility or goal (T)",
-      "Action — concrete steps you personally took (A)",
-      "Result — measurable outcome & lesson learned (R)"
+      "Situation (S): brief context and stakes",
+      "Task (T): your specific responsibility or goal",
+      "Action (A): concrete steps you personally took",
+      "Result (R): measurable outcome & lesson learned"
     ]
   },
   "fallback": [
-    "Point — state your main answer clearly",
-    "Reason — explain why you hold this view",
-    "Example — back it up with a real experience",
-    "Point — wrap up with a concise takeaway"
+    "Point: state your main answer clearly",
+    "Reason: explain why you hold this view",
+    "Example: back it up with a real experience",
+    "Point: wrap up with a concise takeaway"
   ]
 }
